@@ -484,3 +484,101 @@ def test_modality_read_from_location_parenthesis(
     offer = extract_job_cards(html)[0]
     assert offer.location == location
     assert offer.modality == expected
+
+
+# Diseño de resultados de 2026: tarjetas sin enlace, marcadas con
+# `componentkey="job-card-component-ref-<id>"`. HTML tomado de LinkedIn, con
+# datos ficticios y sin clases ni imágenes.
+
+
+def _component_card(job_id: str, title: str, company: str, location: str) -> str:
+    key = f"job-card-component-ref-{job_id}"
+    return (
+        f'<div role="button" tabindex="0" componentkey="{key}">'
+        f'<div componentkey="{key}"><div><figure aria-hidden="true"><img/></figure>'
+        '<div><div><div><div><div data-display-contents="true">'
+        f'<p><span>{title}</span><span aria-hidden="true">{title}</span></p></div>'
+        f"<div><p>{company}</p></div><p>{location}</p></div></div>"
+        '<div><button type="button" aria-label="Descartar empleo"><span></span>'
+        "</button></div></div>"
+        "<div><div><p>Visto</p><p> · </p><div><p>Solicitud sencilla</p></div>"
+        "</div></div></div></div></div></div>"
+    )
+
+
+def test_component_cards_without_links_are_extracted_in_order() -> None:
+    html = (
+        "<main>"
+        + _component_card(
+            "4100000001",
+            "Junior AI Engineer",
+            "Empresa A",
+            "Pozuelo de Alarcón (Híbrido)",
+        )
+        + _component_card(
+            "4100000002", "Desarrollador IA", "Empresa B", "Madrid (Presencial)"
+        )
+        + "</main>"
+    )
+
+    offers = extract_job_cards(html)
+
+    assert [o.linkedin_id for o in offers] == ["4100000001", "4100000002"]
+    first = offers[0]
+    assert first.title == "Junior AI Engineer"
+    assert first.company == "Empresa A"
+    assert first.location == "Pozuelo de Alarcón (Híbrido)"
+    assert first.modality == Modality.HYBRID
+    assert first.url == "https://www.linkedin.com/jobs/view/4100000001"
+    assert offers[1].modality == Modality.ONSITE
+
+
+def test_detail_panel_link_does_not_duplicate_a_component_card() -> None:
+    html = (
+        "<main>"
+        + _component_card(
+            "4100000001", "Junior AI Engineer", "Empresa A", "Madrid (Híbrido)"
+        )
+        + '<section><a href="/jobs/view/4100000001/">Junior AI Engineer</a></section>'
+        + "</main>"
+    )
+
+    offers = extract_job_cards(html)
+
+    assert len(offers) == 1
+    assert offers[0].company == "Empresa A"
+
+
+def test_component_card_title_from_dismiss_button_when_visible_title_is_empty() -> None:
+    key = "job-card-component-ref-4100000003"
+    html = (
+        f'<div role="button" componentkey="{key}"><div data-display-contents="true">'
+        '<p><span></span><span aria-hidden="true">Ingeniero/a de IA</span></p></div>'
+        "<div><p>Empresa C</p></div><p>Madrid y alrededores (Presencial)</p>"
+        '<button type="button" aria-label="Descartar empleo «Ingeniero/a de IA»">'
+        "</button><p><span>Publicado hace 5 días</span></p></div>"
+    )
+
+    offer = extract_job_cards(html)[0]
+
+    assert offer.title == "Ingeniero/a de IA"
+    assert offer.company == "Empresa C"
+    assert offer.location == "Madrid y alrededores (Presencial)"
+    assert offer.modality == Modality.ONSITE
+
+
+def test_component_card_title_line_with_verified_badge_is_not_the_company() -> None:
+    key = "job-card-component-ref-4100000004"
+    html = (
+        f'<div role="button" componentkey="{key}">'
+        "<p><span>AI Engineer (Empleo verificado)</span></p>"
+        "<div><p>Empresa D</p></div><p>Madrid (Híbrido)</p>"
+        '<button type="button" aria-label="Descartar empleo «AI Engineer»"></button>'
+        "</div>"
+    )
+
+    offer = extract_job_cards(html)[0]
+
+    assert offer.title == "AI Engineer"
+    assert offer.company == "Empresa D"
+    assert offer.location == "Madrid (Híbrido)"

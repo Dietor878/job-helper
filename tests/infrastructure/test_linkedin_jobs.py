@@ -287,9 +287,17 @@ class LocatorDouble:
 
     def click(self, **_: Any) -> None:
         self._act("click")
+        if _LOCATION_TRIGGER_MARK in self._selector:
+            self._page.location_clicks += 1
 
     def wait_for(self, state: str | None = None, **_: Any) -> None:
         self._act("wait_for", state)
+        if (
+            state == "visible"
+            and _LOCATION_BOX_MARK in self._selector
+            and self._page.location_clicks < self._page.location_opens_on_click
+        ):
+            raise TimeoutError("el desplegable de ubicación no se abrió")
         if (
             self._page.updating_forever
             and state == "hidden"
@@ -341,8 +349,11 @@ class PageDouble:
         counter_reads: tuple[str, ...] = ("25 resultados",),
         option_href: str = _ESPANA_HREF,
         updating_forever: bool = False,
+        location_opens_on_click: int = 1,
     ) -> None:
         self.unknown_calls: list[str] = []
+        self.location_clicks = 0
+        self.location_opens_on_click = location_opens_on_click
         self.url = url
         self.title_value = title
         self.content_value = content
@@ -1401,7 +1412,7 @@ def test_open_offer_enriches_card_from_detail_fixture() -> None:
     assert brake.observe_calls == [(card.url, _TITLE), (card.url, _TITLE)]
     assert page.wheel_calls == [(0, _SCROLL_PIXELS)]
     assert page.unknown_calls == []
-    assert page.content_calls == 1
+    assert page.content_calls == 2  # pausa de lectura y extracción tras el scroll
     assert len(sleeper.durations) == 1
     assert sleeper.durations[0] >= 0.5
 
@@ -2054,17 +2065,17 @@ def test_open_offer_frena_si_el_challenge_aparece_tras_la_lectura() -> None:
     assert _SESSION_FRAME not in serialized
 
 
-def test_open_offer_observa_dos_veces_y_extrae_con_la_primera_lectura() -> None:
+def test_open_offer_observa_dos_veces_y_extrae_con_la_lectura_fresca() -> None:
     card = _card("4100000032", title="Ingeniero/a de datos", company="Fábrica")
     events: list[Event] = []
-    first_html = _fixture("linkedin_job_detail.html")
+    fresh_html = _fixture("linkedin_job_detail.html")
     page = PageDouble(
-        content=first_html,
+        content=_FRESH_CONTENT,
         url=_SEARCH_URL,
         events=events,
         frame_urls=(_BENIGN_FRAME,),
     )
-    page.mouse = FrameOnWheelMouse(page, _NEW_FRAME, content_after=_FRESH_CONTENT)
+    page.mouse = FrameOnWheelMouse(page, _NEW_FRAME, content_after=fresh_html)
     brake = BrakeDouble(events=events)
 
     offer = _search(page, sleeper=FakeSleeper()).open_offer(card, brake=brake)
@@ -2073,10 +2084,10 @@ def test_open_offer_observa_dos_veces_y_extrae_con_la_primera_lectura() -> None:
         (_BENIGN_FRAME,),
         (_BENIGN_FRAME, _NEW_FRAME),
     ]
-    # El detalle sale de la primera lectura, no de la fresca tras el scroll.
+    # El detalle sale de la lectura fresca tras el scroll: al cargar, LinkedIn
+    # aún no ha dibujado todas las secciones.
     assert offer.description == _DETAIL_DESCRIPTION
     assert offer.hiring_contact == _DETAIL_CONTACT
-    assert first_html  # la lectura inicial es la que se extrae
     kinds = [event[0] for event in events]
     observes = [index for index, kind in enumerate(kinds) if kind == "observe"]
     assert len(observes) == 2
@@ -2161,6 +2172,36 @@ def test_la_ubicacion_se_escribe_en_su_caja_y_se_elige_la_opcion() -> None:
     assert any(_LOCATION_TRIGGER_MARK in click for click in clicks)
     assert any("geoId=" in click for click in clicks)
     _assert_no_built_params(page)
+
+
+def test_reintenta_el_clic_de_ubicacion_si_el_desplegable_no_se_abre() -> None:
+    """LinkedIn cambia el botón al redibujar: el segundo clic abre la caja."""
+    page = PageDouble(
+        content=_cards_html((("4100000001", "Analista", "Datos"),)),
+        location_opens_on_click=2,
+    )
+
+    _search(page, sleeper=FakeSleeper()).collect_cards(
+        _step("backend", location="España"), brake=BrakeDouble()
+    )
+
+    assert page.location_clicks == 2
+    assert _filled(page, _LOCATION_BOX_MARK) == ["España"]
+
+
+def test_sin_desplegable_tras_tres_clics_es_error_de_busqueda() -> None:
+    page = PageDouble(
+        content=_cards_html((("4100000001", "Analista", "Datos"),)),
+        location_opens_on_click=99,
+    )
+
+    with pytest.raises(LinkedInSearchError):
+        _search(page, sleeper=FakeSleeper()).collect_cards(
+            _step("backend", location="España"), brake=BrakeDouble()
+        )
+
+    assert page.location_clicks == 3
+    assert _filled(page, _LOCATION_BOX_MARK) == []
 
 
 def test_escenario_2_ubicacion_con_geo_id_distinto_es_error_de_validacion() -> None:

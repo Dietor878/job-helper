@@ -24,6 +24,15 @@ from job_helper.domain.modality import modality_from_location
 LINKEDIN_JOBS_VIEW_URL: Final = "https://www.linkedin.com/jobs/view/"
 
 _VIEW_PATH_RE: Final = re.compile(r"/jobs/view/(?P<id>[^/?#\s]+)")
+# Diseño de resultados de 2026: cada tarjeta es un bloque sin enlace marcado con
+# `componentkey="job-card-component-ref-<id>"`.
+_COMPONENT_CARD_RE: Final = re.compile(r"^job-card-component-ref-(?P<id>\d+)$")
+# El título visible de esas tarjetas puede estar vacío; el botón de descartar
+# siempre lo lleva en su `aria-label`.
+_DISMISS_LABEL_RES: Final = (
+    re.compile(r"^Descartar empleo «(?P<title>.+)»$"),
+    re.compile(r"^Dismiss (?P<title>.+) job$"),
+)
 _SCHEME_RE: Final = re.compile(r"^(?P<scheme>[a-zA-Z][a-zA-Z0-9+.\-]*):")
 _ALLOWED_SCHEMES: Final = frozenset({"http", "https"})
 _WHITESPACE_RE: Final = re.compile(r"\s+")
@@ -152,8 +161,18 @@ def extract_job_cards(html: str) -> tuple[JobOffer, ...]:
     builder.feed(html or "")
     builder.close()
 
+    component_cards = _find_component_cards(builder.root)
+    offers = [
+        _component_card_to_offer(card_id, card) for card_id, card in component_cards
+    ]
+    component_ids = {card_id for card_id, _ in component_cards}
     cards = _find_cards(builder.root)
-    offers = [offer for card in cards if (offer := _card_to_offer(card)) is not None]
+    offers += [
+        offer
+        for card in cards
+        if (offer := _card_to_offer(card)) is not None
+        and offer.linkedin_id not in component_ids
+    ]
     return deduplicate_offers(offers, set())
 
 
@@ -329,6 +348,54 @@ def _find_cards(root: _Node) -> list[_Node]:
         cards.append(card)
     cards.sort(key=lambda card: card.order)
     return cards
+
+
+def _component_card_id(node: _Node) -> str | None:
+    match = _COMPONENT_CARD_RE.match((node.attrs.get("componentkey") or "").strip())
+    return match.group("id") if match else None
+
+
+def _find_component_cards(root: _Node) -> list[tuple[str, _Node]]:
+    """Bloques `job-card-component-ref-<id>` más externos, en orden del documento."""
+    cards: list[tuple[str, _Node]] = []
+    seen: set[str] = set()
+    for node in _walk(root):
+        card_id = _component_card_id(node)
+        if card_id is None or card_id in seen:
+            continue
+        seen.add(card_id)
+        cards.append((card_id, node))
+    return cards
+
+
+def _dismiss_label_title(card: _Node) -> str | None:
+    for node in _walk(card):
+        if node.tag != "button":
+            continue
+        label = _WHITESPACE_RE.sub(" ", node.attrs.get("aria-label") or "").strip()
+        for pattern in _DISMISS_LABEL_RES:
+            match = pattern.match(label)
+            if match:
+                return match.group("title").strip()
+    return None
+
+
+def _component_card_to_offer(card_id: str, card: _Node) -> JobOffer:
+    """Tarjeta sin enlace: título, empresa y ubicación son sus primeras líneas."""
+    lines = [line.text for line in _collect_lines(card, card_id)]
+    title = _dismiss_label_title(card) or (lines[0] if lines else "")
+    # La línea del título puede llevar una marca: «AI Engineer (Empleo verificado)».
+    candidates = [text for text in lines if not (title and text.startswith(title))]
+    company = candidates[0] if candidates else ""
+    location = next((text for text in candidates[1:] if text != company), None)
+    return JobOffer(
+        linkedin_id=card_id,
+        title=title,
+        company=company,
+        modality=modality_from_location(location),
+        url=jobs_view_url(card_id),
+        location=location,
+    )
 
 
 def _first_view_id(card: _Node) -> str | None:

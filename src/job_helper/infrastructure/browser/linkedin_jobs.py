@@ -57,6 +57,10 @@ _LOCATION_BOX: Final = (
     '[aria-label="Ubicación"]:visible'
 )
 _LOCATION_OPTION: Final = 'a[href*="geoId="]:visible'
+# LinkedIn redibuja la página dos veces tras la consulta: un clic en el botón de
+# ubicación puede caer en uno que se sustituye y no abrir el desplegable.
+_LOCATION_OPEN_ATTEMPTS: Final = 3
+_LOCATION_OPEN_TIMEOUT_MS: Final = 5_000
 _ALL_FILTERS_BUTTON: Final = (
     'button[componentkey="SearchResults_AllFiltersButton"]:visible'
 )
@@ -176,6 +180,10 @@ class LinkedInJobSearch:
         try:
             self._type_query(steps.query)
             if steps.location is not None:
+                # Tras la consulta, LinkedIn vuelve a dibujar la barra de filtros
+                # y cambia el botón de ubicación: sin esperar, el clic se queda
+                # esperando un elemento que ya no existe hasta agotar el plazo.
+                self._wait_until_stable()
                 self._pick_location(steps.location)
             if steps.posted_within:
                 self._pick_date(steps.posted_within)
@@ -202,14 +210,31 @@ class LinkedInJobSearch:
         expected = GEO_IDS.get(location)
         if expected is None:
             fail("search.location", "unknown_location")
-        self._page.locator(_LOCATION_TRIGGER).first.click(timeout=self._timeout_ms)
-        box = self._page.locator(_LOCATION_BOX).first
+        box = self._open_location_box()
         box.fill(location, timeout=self._timeout_ms)
         option = self._page.locator(_LOCATION_OPTION).first
         option.wait_for(state="visible", timeout=self._timeout_ms)
         if _geo_id(option.get_attribute("href")) != expected:
             fail("search.location", "geo_mismatch")
         option.click(timeout=self._timeout_ms)
+
+    def _open_location_box(self) -> Any:
+        """Pulsa el botón de ubicación hasta que aparece su caja de texto.
+
+        Reintenta el clic si la caja no aparece en `_LOCATION_OPEN_TIMEOUT_MS`;
+        al agotar `_LOCATION_OPEN_ATTEMPTS`, propaga el último fallo.
+        """
+        box = self._page.locator(_LOCATION_BOX).first
+        for attempt in range(1, _LOCATION_OPEN_ATTEMPTS + 1):
+            self._page.locator(_LOCATION_TRIGGER).first.click(timeout=self._timeout_ms)
+            try:
+                box.wait_for(state="visible", timeout=_LOCATION_OPEN_TIMEOUT_MS)
+            except Exception:
+                if attempt == _LOCATION_OPEN_ATTEMPTS:
+                    raise
+            else:
+                return box
+        raise AssertionError("inalcanzable")
 
     def _pick_date(self, posted_within: str) -> None:
         """Aplica la fecha por «Todos los filtros», no por el desplegable rápido."""
@@ -261,8 +286,10 @@ class LinkedInJobSearch:
         título, el contenido y los frames reales de la página, duerme
         `reading_delay`, desplaza con la rueda, espera la carga y comprueba el
         freno otra vez con el contenido y los frames frescos. La extracción usa
-        el HTML de la primera lectura; la segunda solo alimenta la detección. No
-        toca el presupuesto: quien cuenta las aperturas es el flujo de recolección.
+        el HTML fresco tras el desplazamiento: al cargar, LinkedIn aún no ha
+        dibujado «Acerca de la empresa» ni el encabezado que cierra la
+        descripción. La primera lectura solo fija la pausa de lectura. No toca el
+        presupuesto: quien cuenta las aperturas es el flujo de recolección.
         """
         self._page.goto(card.url, wait_until=self._wait_until, timeout=self._timeout_ms)
         self._page.wait_for_load_state(self._wait_until, timeout=self._timeout_ms)
@@ -273,7 +300,7 @@ class LinkedInJobSearch:
         self._page.mouse.wheel(0, self._scroll_pixels)
         self._page.wait_for_load_state(self._wait_until, timeout=self._timeout_ms)
         self._observe(brake)
-        detail = extract_offer_detail(text)
+        detail = extract_offer_detail(self._page.content())
         return card.model_copy(
             update={
                 "description": detail.description,

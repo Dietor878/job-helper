@@ -511,3 +511,34 @@ def test_empty_detail_defaults_for_signals_and_size() -> None:
 
     assert detail.company_trust_signals == ()
     assert detail.company_size is None
+
+
+@pytest.mark.parametrize("heading", ["Acerca del empleo", "About the job"])
+def test_description_under_2026_heading(heading: str) -> None:
+    html = (
+        f"<main><h2>{heading}</h2><p>Buscamos perfil junior con JavaScript.</p>"
+        "<h2>Acerca de la empresa</h2><p>11-50 empleados</p></main>"
+    )
+
+    detail = extract_offer_detail(html)
+
+    assert detail.description == "Buscamos perfil junior con JavaScript."
+    assert detail.company_size == (11, 50)
+
+
+def test_footer_language_selector_does_not_leak_into_description() -> None:
+    """Sin encabezado tras la descripción, el selector de idioma del pie no entra."""
+    html = (
+        "<main><h2>Acerca del empleo</h2><p>Inglés avanzado.</p></main>"
+        "<div><nav><a href='#'>Accesibilidad</a></nav>"
+        "<label><p>Seleccionar idioma</p></label><select>"
+        "<option>Deutsch (alemán)</option><option>Français (francés)</option>"
+        "</select></div>"
+    )
+
+    description = extract_offer_detail(html).description or ""
+
+    assert description.startswith("Inglés avanzado.")
+    assert "alemán" not in description
+    assert "francés" not in description
+    assert "Accesibilidad" not in description
