@@ -224,6 +224,36 @@ def test_modality_and_location_halves(
     assert score.modality_and_location == expected
 
 
+@pytest.mark.parametrize(
+    ("preferred", "offered", "expected"),
+    [
+        (Modality.HYBRID, Modality.HYBRID, 100),
+        (Modality.HYBRID, Modality.ONSITE, 75),
+        (Modality.HYBRID, Modality.REMOTE, 75),
+        (Modality.HYBRID, Modality.UNKNOWN, 75),
+        (Modality.ONSITE, Modality.ONSITE, 100),
+        (Modality.ONSITE, Modality.HYBRID, 75),
+        (Modality.ONSITE, Modality.REMOTE, 50),
+        (Modality.REMOTE, Modality.ONSITE, 50),
+    ],
+)
+def test_modality_half_follows_preferred_modality(
+    offer: OfferFactory,
+    criteria: CriteriaFactory,
+    preferred: Modality,
+    offered: Modality,
+    expected: int,
+) -> None:
+    """Coincidir da 100 en la mitad de modalidad; cada paso de distancia, 50 menos."""
+    configured = _with_preferences(criteria, modality=preferred)
+
+    score = score_offer(
+        offer(modality=offered, location="Madrid"), _PROFILE, configured
+    )
+
+    assert score.modality_and_location == expected
+
+
 # --- CB-08: ubicación ausente ----------------------------------------------
 
 

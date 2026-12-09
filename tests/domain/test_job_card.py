@@ -2,7 +2,8 @@
 
 Escenarios 9-14 y casos CB-01..CB-11, CB-24, CB-25, CB-27. HTML guardado como
 fixture bajo `tests/fixtures/`, sin red ni LinkedIn real. Dominio puro; sin
-Playwright. `JobOffer` sin cambios; `modality=unknown`; URL canónica.
+Playwright. `JobOffer` sin cambios; `modality` del paréntesis final de la
+ubicación; URL canónica.
 """
 
 from __future__ import annotations
@@ -456,3 +457,30 @@ def test_no_personal_data_or_extra_fields_collected() -> None:
         assert offer.seniority is None
         assert offer.contract_type is None
         assert offer.sector is None
+
+
+# La modalidad sale del paréntesis final de la ubicación
+
+
+@pytest.mark.parametrize(
+    ("location", "expected"),
+    [
+        ("Madrid, Comunidad de Madrid, España (Híbrido)", Modality.HYBRID),
+        ("Madrid, Community of Madrid, Spain (Hybrid)", Modality.HYBRID),
+        ("Alcobendas, Comunidad de Madrid (Presencial)", Modality.ONSITE),
+        ("Madrid (On-site)", Modality.ONSITE),
+        ("España (En remoto)", Modality.REMOTE),
+        ("Spain (Remote)", Modality.REMOTE),
+        ("Madrid, España", Modality.UNKNOWN),
+        ("Madrid (Comunidad)", Modality.UNKNOWN),
+    ],
+)
+def test_modality_read_from_location_parenthesis(
+    location: str, expected: Modality
+) -> None:
+    html = (
+        f'<div><a href="/jobs/view/1">Junior AI</a><p>Acme</p><p>{location}</p></div>'
+    )
+    offer = extract_job_cards(html)[0]
+    assert offer.location == location
+    assert offer.modality == expected

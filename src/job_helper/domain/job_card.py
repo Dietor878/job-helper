@@ -6,7 +6,8 @@ elemento `li`, `article`, `div` o `section` que contiene un enlace
 prefiere enlace + texto visible a CSS frágil; se ignora `script`/`style`/
 `noscript`, `aria-hidden`, `hidden`, `display:none` y `type=hidden`. Se
 recogen solo los campos mínimos (`linkedin_id`, `title`, `company`,
-`location`); `modality` es `unknown`. No se importa Playwright.
+`location`); `modality` sale del paréntesis final de la ubicación. No se
+importa Playwright.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from typing import Final
 
 from job_helper.domain.deduplication import deduplicate_offers
 from job_helper.domain.job_offer import JobOffer
-from job_helper.domain.modality import Modality
+from job_helper.domain.modality import modality_from_location
 
 LINKEDIN_JOBS_VIEW_URL: Final = "https://www.linkedin.com/jobs/view/"
 
@@ -141,8 +142,9 @@ def extract_job_cards(html: str) -> tuple[JobOffer, ...]:
     enlace `/jobs/view/<id>`, si no hay, primera línea de la tarjeta),
     `company` (primera línea visible fuera de enlace distinta del título; `""`
     si no hay), `location` (siguiente línea visible fuera de enlace distinta de
-    título y empresa; `None` si no hay), `modality=unknown`, URL canónica. Sin
-    id→tarjeta descartada. Texto visible en orden del DOM, espacios colapsados,
+    título y empresa; `None` si no hay), `modality` leída del paréntesis final
+    de la ubicación (`unknown` si no hay), URL canónica. Sin id→tarjeta
+    descartada. Texto visible en orden del DOM, espacios colapsados,
     vacíos ignorados. `deduplicate_offers` con `seen_ids` vacío; no muta; página
     sin resultados→`()`. Sin E/S.
     """
@@ -395,7 +397,7 @@ def _card_to_offer(card: _Node) -> JobOffer | None:
         linkedin_id=view_id,
         title=title,
         company=company,
-        modality=Modality.UNKNOWN,
+        modality=modality_from_location(location),
         url=jobs_view_url(view_id),
         location=location,
     )
