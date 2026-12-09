@@ -11,12 +11,12 @@ job-helper es un paquete Python (`src/job_helper/`) gestionado con uv. Tiene un 
 | Presentación | `notebooks/` | Celdas delgadas: validan la entrada, llaman a un caso de uso a través de `job_helper.bootstrap` y muestran el resultado o un mensaje sin detalles internos. No importan dominio ni infraestructura. |
 | Aplicación | `src/job_helper/application/` | Casos de uso, un caso por archivo, y puertos, un puerto por archivo. |
 | Dominio | `src/job_helper/domain/` | Modelos y reglas puras. No hacen entrada ni salida. |
-| Infraestructura | `src/job_helper/infrastructure/` | Adaptadores de cada tecnología, en tres subpaquetes: `browser/` (Playwright), `ai/` (LangChain, LangGraph, Mem0 y la API de OpenCode) y `storage/` (PyYAML y ficheros en `data/`). |
+| Infraestructura | `src/job_helper/infrastructure/` | Adaptadores de cada tecnología, en tres subpaquetes: `browser/` (Playwright), `ai/` (el almacén SQLite de LangGraph para el estado de las ofertas) y `storage/` (PyYAML y ficheros en `data/`). |
 | Shared | `src/job_helper/shared/` | Catálogo y fábrica de errores de dominio en `errors.py`. La raíz del proyecto, `PROJECT_ROOT`, en `project_paths.py`. No importa las otras capas. |
 | Composición | `src/job_helper/bootstrap/` | Único sitio donde se crean las dependencias concretas. Recibe la configuración por parámetro y no lee `.env` ni el entorno. |
 | Pruebas | `tests/` | Espejan las capas: `tests/domain/`, `tests/application/`, `tests/infrastructure/` y `tests/shared/`, más las pruebas de paquete, bootstrap y fronteras en la raíz de `tests/`. No usan red ni servicios reales. |
 
-Fuera de las capas, en la raíz: las plantillas `profile.example.md` y `criteria.example.yaml`, con datos ficticios (`profile.md` y `criteria.yaml` no se versionan), y las herramientas locales (`.langfuse/`, `.mem0/`, `.docs-rag/`, `.opencode/`, `.agents/`, `apm_modules/`, `.env` y `.delivery-workflow.yml`). No son código del proyecto.
+Fuera de las capas, en la raíz: las plantillas `profile.example.md` y `criteria.example.yaml`, con datos ficticios (`profile.md` y `criteria.yaml` no se versionan), y las herramientas locales (`.langfuse/`, `.docs-rag/`, `.opencode/`, `.agents/`, `apm_modules/`, `.env` y `.delivery-workflow.yml`). No son código del proyecto.
 
 ## Ubicar un archivo nuevo
 
@@ -63,7 +63,7 @@ def build_daily_shortlist(*, profile: ProfileSource, offers: OfferSource, ...):
 
 - Los errores se entregan como excepciones, la forma natural de Python.
 - Los errores de dominio se nombran en el catálogo de `src/job_helper/shared/errors.py`. `Kind` tiene solo `VALIDATION`, `NOT_FOUND` y `CONFLICT`.
-- Los errores técnicos viven en la capa que los produce, conservan la causa en `__cause__` y no incluyen la clave de la API, el texto del perfil, la descripción de una oferta, la cookie ni detalles internos. Excepción: la memoria semántica relanza sus errores con `from None`, sin causa encadenada, para que la traza no exponga la clave (RNF-02).
+- Los errores técnicos viven en la capa que los produce, conservan la causa en `__cause__` y no incluyen el texto del perfil, la descripción de una oferta, la cookie ni detalles internos.
 - Los errores de la aplicación del freno de ejecuciones, `RunBlockedError` y `RiskDetectedError`, no entran en el catálogo.
 - `DailyShortlistError`, de la composición `job_helper.bootstrap`, tampoco entra en el catálogo. Lleva `message`, un texto seguro para mostrar, y es el único error que ve el notebook.
 - El notebook muestra el `message` de `DailyShortlistError`: el mensaje de un error de dominio o del freno, o un texto genérico si el error es técnico. No imprime trazas ni la causa de un error técnico.

@@ -1,6 +1,4 @@
-"""Infraestructura de IA: memoria semántica con Mem0.
+"""Infraestructura de estado de las ofertas con el almacén SQLite de LangGraph.
 
-Los embeddings van por la API de OpenCode; Mem0 se llama sin inferencia y el
-chat no se usa. Los vectores se guardan en una instancia propia de Qdrant,
-separada del RAG.
+No llama a ningún modelo ni a ninguna API externa.
 """

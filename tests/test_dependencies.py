@@ -14,14 +14,12 @@ def test_runtime_pins() -> None:
     assert deps == {
         "jupyter": "1.1.1",
         "langgraph-checkpoint-sqlite": "3.1.3",
-        "mem0ai": "2.2.1",
         "playwright": "1.65.2",
         "pydantic": "2.14.4",
         "pyyaml": "6.0.4",
     }
     assert version("jupyter") == "1.1.1"
     assert version("langgraph-checkpoint-sqlite") == "3.1.3"
-    assert version("mem0ai") == "2.2.1"
     assert version("playwright") == "1.65.2"
     assert version("pydantic") == "2.14.4"
     assert version("PyYAML") == "6.0.4"

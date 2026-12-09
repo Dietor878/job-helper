@@ -1,10 +1,10 @@
 """Composición de la shortlist diaria y del primer login para el notebook.
 
-`list_daily_shortlist` valida la configuración de OpenCode, conecta con el Chrome
-que la persona abrió con el script de `open_chrome`, ejecuta el caso de uso y
-cierra la sesión, también cuando algo falla.
+`list_daily_shortlist` conecta con el Chrome que la persona abrió con el script
+de `open_chrome`, ejecuta el caso de uso y cierra la sesión, también cuando algo
+falla.
 `first_login` abre Chrome con el perfil dedicado para iniciar sesión a mano.
-Ninguno lee `.env` ni el entorno: los ajustes de OpenCode llegan por parámetro.
+Ninguno lee `.env` ni el entorno.
 Los errores conocidos llegan como `DailyShortlistError` con su mensaje;
 cualquier otro se sustituye por un texto genérico fijo, sin la causa ni valores
 internos.
@@ -12,7 +12,6 @@ internos.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -21,7 +20,6 @@ from job_helper.application.build_daily_shortlist import BuildDailyShortlistComm
 from job_helper.application.run_brake import RiskDetectedError, RunBlockedError
 from job_helper.bootstrap.daily_shortlist import build_daily_shortlist_service
 from job_helper.domain.shortlist import Shortlist
-from job_helper.infrastructure.ai.semantic_memory import AiSettings, AiSettingsError
 from job_helper.infrastructure.browser.chrome_session import ChromeSession
 from job_helper.infrastructure.storage.criteria import CriteriaLoadError
 from job_helper.infrastructure.storage.profile import ProfileLoadError
@@ -44,7 +42,6 @@ _KNOWN_ERRORS: tuple[type[Exception], ...] = (
     RiskDetectedError,
     ProfileLoadError,
     CriteriaLoadError,
-    AiSettingsError,
     BrowserSessionError,
 )
 
@@ -59,15 +56,13 @@ class DailyShortlistError(Exception):
 
 def list_daily_shortlist(
     *,
-    environ: Mapping[str, str],
     profile_path: Path,
     criteria_path: Path,
     data_dir: Path,
 ) -> Shortlist:
     """Ejecuta la shortlist diaria con Chrome y devuelve la lista de ofertas.
 
-    La configuración de OpenCode se valida antes de conectar con Chrome. La
-    sesión se cierra siempre que se abrió, salvo ante una señal de riesgo:
+    La sesión se cierra siempre que se abrió, salvo ante una señal de riesgo:
     entonces Chrome queda abierto para que la persona resuelva la verificación. Un error
     conocido sale con su mensaje; uno técnico sale con `_GENERIC_MESSAGE`, sin
     `__cause__` que muestre detalles.
@@ -77,11 +72,9 @@ def list_daily_shortlist(
     como ocurre en el kernel de Jupyter. El hilo no hereda ese loop.
     """
     try:
-        ai = AiSettings.from_env(environ)
         with ThreadPoolExecutor(max_workers=1) as pool:
             future = pool.submit(
                 _run_with_chrome,
-                ai=ai,
                 profile_path=profile_path,
                 criteria_path=criteria_path,
                 data_dir=data_dir,
@@ -97,7 +90,6 @@ def list_daily_shortlist(
 
 def _run_with_chrome(
     *,
-    ai: AiSettings,
     profile_path: Path,
     criteria_path: Path,
     data_dir: Path,
@@ -117,7 +109,6 @@ def _run_with_chrome(
             profile_path=profile_path,
             criteria_path=criteria_path,
             data_dir=data_dir,
-            ai=ai,
         )
         return daily(BuildDailyShortlistCommand())
     except RiskDetectedError:

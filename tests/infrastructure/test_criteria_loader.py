@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -189,7 +190,8 @@ def test_rubric_weights_surface_domain_error(tmp_path: Path) -> None:
             "directorio",
             lambda root: (root / "carpeta").mkdir() or root / "carpeta",
             False,
-            IsADirectoryError,
+            # Windows niega la lectura de una carpeta con PermissionError.
+            PermissionError if sys.platform == "win32" else IsADirectoryError,
             (),
         ),
         (

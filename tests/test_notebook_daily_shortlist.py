@@ -2,7 +2,7 @@
 
 El notebook se prueba de dos formas: su JSON y sus imports se leen como texto y
 con `ast`, y sus celdas de código se ejecutan con un `job_helper.bootstrap`
-falso. Así no se abre Chrome, ni Qdrant, ni LinkedIn, y la salida se compara
+falso. Así no se abre Chrome ni LinkedIn, y la salida se compara
 con lo que el notebook imprime.
 """
 
@@ -257,19 +257,17 @@ def test_shortlist_vacia_avisa_sin_error(
     assert "error" not in out.lower()
 
 
-def test_llamada_unica_con_environ_y_rutas_del_proyecto(
+def test_llamada_unica_con_las_rutas_del_proyecto_y_sin_entorno(
     project: Path,
     fake_bootstrap: FakeBootstrap,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """RF-04: una sola llamada, con `os.environ` y las rutas de la raíz del proyecto."""
-    import os
-
+    """RF-04: una sola llamada, solo con las rutas de la raíz del proyecto."""
     _validate_and_run(capsys=capsys)
 
     assert len(fake_bootstrap.calls) == 1
     call = fake_bootstrap.calls[0]
-    assert call["environ"] is os.environ
+    assert set(call) == {"profile_path", "criteria_path", "data_dir"}
     assert call["profile_path"] == project / "profile.md"
     assert call["criteria_path"] == project / "criteria.yaml"
     assert call["data_dir"] == project / "data"

@@ -10,7 +10,6 @@ from job_helper.application.offer_source import OfferSource
 from job_helper.application.offer_state_store import OfferStateStore
 from job_helper.application.profile_source import ProfileSource
 from job_helper.application.run_brake import RunBrake
-from job_helper.application.semantic_memory import OfferMemory, SemanticMemory
 from job_helper.domain.criteria import Criteria
 from job_helper.domain.fit_score import score_offer
 from job_helper.domain.job_offer import JobOffer
@@ -32,7 +31,6 @@ def build_daily_shortlist(
     criteria: CriteriaSource,
     offers: OfferSource,
     states: OfferStateStore,
-    memory: SemanticMemory,
     new_brake: Callable[[], RunBrake],
 ) -> Callable[[BuildDailyShortlistCommand], Shortlist]:
     def execute(command: BuildDailyShortlistCommand) -> Shortlist:
@@ -57,18 +55,7 @@ def build_daily_shortlist(
         terms = parse_profile_terms(profile_text)
         scored = tuple(_score(offer, terms, loaded_criteria) for offer in collected)
 
-        memory.remember_profile(profile_text)
-        for offer, entry in zip(collected, scored, strict=True):
-            memory.remember_offer(
-                OfferMemory(
-                    linkedin_id=offer.linkedin_id,
-                    title=offer.title,
-                    company=offer.company,
-                    url=offer.url,
-                    description=offer.description,
-                    total=entry.fit.total,
-                )
-            )
+        for offer in collected:
             states.mark_state(offer.linkedin_id, OfferState.VISTO)
 
         brake.finish(result="completed")
