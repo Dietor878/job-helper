@@ -6,9 +6,11 @@ import sqlite3
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from langgraph.store.sqlite import SqliteStore
 
+from job_helper.domain.application_tracking import TrackedState
 from job_helper.domain.offer_state import OfferState
 
 _NAMESPACE = ("offer_state",)
@@ -20,7 +22,7 @@ def _utc_now() -> datetime:
 
 
 class SqliteOfferStateStore:
-    """Satisface el puerto `OfferStateStore` de forma estructural.
+    """Satisface los puertos `OfferStateStore` y `OfferTracking` de forma estructural.
 
     El estado vive en `data/offer-state.sqlite`. Cada escritura guarda el
     estado y la fecha de marcado en ISO 8601 UTC, generada por el adaptador
@@ -46,13 +48,36 @@ class SqliteOfferStateStore:
 
     def load_known_ids(self) -> frozenset[str]:
         """Devuelve los IDs de LinkedIn de todos los estados guardados."""
-        known: set[str] = set()
+        return frozenset(item.key for item in self._all_items())
+
+    def load_tracked(self) -> tuple[TrackedState, ...]:
+        """Devuelve las ofertas con estado de seguimiento, sin las `visto`.
+
+        Un registro con un estado o una fecha que no se reconocen se omite.
+        """
+        tracked: list[TrackedState] = []
+        for item in self._all_items():
+            value = item.value if isinstance(item.value, dict) else {}
+            marked_at = value.get("marked_at")
+            try:
+                state = OfferState(value.get("state"))
+            except ValueError:
+                continue
+            if state is OfferState.VISTO or not isinstance(marked_at, str):
+                continue
+            tracked.append(
+                TrackedState(linkedin_id=item.key, state=state, marked_at=marked_at)
+            )
+        return tuple(tracked)
+
+    def _all_items(self) -> list[Any]:
+        items: list[Any] = []
         offset = 0
         while True:
             page = self._store.search(_NAMESPACE, limit=_PAGE_SIZE, offset=offset)
-            known.update(item.key for item in page)
+            items.extend(page)
             if len(page) < _PAGE_SIZE:
-                return frozenset(known)
+                return items
             offset += _PAGE_SIZE
 
     def mark_state(self, linkedin_id: str, state: OfferState) -> None:

@@ -23,6 +23,7 @@ from job_helper.domain.shortlist import Shortlist
 from job_helper.infrastructure.browser.chrome_session import ChromeSession
 from job_helper.infrastructure.storage.criteria import CriteriaLoadError
 from job_helper.infrastructure.storage.profile import ProfileLoadError
+from job_helper.infrastructure.storage.shortlist_archive import ShortlistArchiveError
 from job_helper.shared.errors import DomainError
 
 _GENERIC_MESSAGE = (
@@ -43,6 +44,7 @@ _KNOWN_ERRORS: tuple[type[Exception], ...] = (
     ProfileLoadError,
     CriteriaLoadError,
     BrowserSessionError,
+    ShortlistArchiveError,
 )
 
 

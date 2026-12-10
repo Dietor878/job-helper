@@ -13,6 +13,7 @@ import importlib
 import json
 import sys
 import types
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -20,9 +21,11 @@ import pytest
 
 import job_helper
 from job_helper.application.browser_session import BrowserSessionError
+from job_helper.domain.application_tracking import TrackedApplication
 from job_helper.domain.fit_score import FitScore
 from job_helper.domain.modality import Modality
-from job_helper.domain.shortlist import ScoredOffer, Shortlist
+from job_helper.domain.offer_state import OfferState
+from job_helper.domain.shortlist import SavedShortlist, ScoredOffer, Shortlist
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 NOTEBOOK = REPO_ROOT / "notebooks" / "daily_shortlist.ipynb"
@@ -87,6 +90,28 @@ class FakeBootstrap:
         self.error: BaseException | None = None
         self.first_login_calls: list[object] = []
         self.first_login_error: BaseException | None = None
+        self.saved: tuple[SavedShortlist, ...] = ()
+        self.applications: tuple[TrackedApplication, ...] = ()
+        self.track_calls: list[dict[str, Any]] = []
+        self.tracking_error: BaseException | None = None
+
+    def list_saved_daily_shortlists(self, **kwargs: Any) -> tuple[SavedShortlist, ...]:
+        if self.tracking_error is not None:
+            raise self.tracking_error
+        return self.saved
+
+    def track_offer_state(self, **kwargs: Any) -> str:
+        self.track_calls.append(kwargs)
+        if self.tracking_error is not None:
+            raise self.tracking_error
+        return "4496177439"
+
+    def list_tracked_applications(
+        self, **kwargs: Any
+    ) -> tuple[TrackedApplication, ...]:
+        if self.tracking_error is not None:
+            raise self.tracking_error
+        return self.applications
 
     def list_daily_shortlist(self, **kwargs: Any) -> Shortlist:
         self.calls.append(kwargs)
@@ -103,6 +128,9 @@ class FakeBootstrap:
         module = types.ModuleType("job_helper.bootstrap")
         module.list_daily_shortlist = self.list_daily_shortlist  # type: ignore[attr-defined]
         module.first_login = self.first_login  # type: ignore[attr-defined]
+        module.list_saved_daily_shortlists = self.list_saved_daily_shortlists  # type: ignore[attr-defined]
+        module.track_offer_state = self.track_offer_state  # type: ignore[attr-defined]
+        module.list_tracked_applications = self.list_tracked_applications  # type: ignore[attr-defined]
         module.DailyShortlistError = real_bootstrap.DailyShortlistError  # type: ignore[attr-defined]
         return module
 
@@ -333,7 +361,8 @@ def test_notebook_no_importa_capas_internas() -> None:
 
 
 def test_notebook_tiene_las_celdas_previstas() -> None:
-    """Orden: preparación, login, ejecución, resultados y solución de problemas."""
+    """Orden: preparación, login, ejecución, resultados, listas guardadas,
+    seguimiento y solución de problemas."""
     cells = _load_notebook()["cells"]
 
     assert [cell["cell_type"] for cell in cells] == [
@@ -347,8 +376,16 @@ def test_notebook_tiene_las_celdas_previstas() -> None:
         "markdown",
         "code",
         "markdown",
+        "code",
+        "markdown",
+        "code",
+        "code",
+        "markdown",
     ]
     assert "list_daily_shortlist(" in _source(cells[6])
+    assert "list_saved_daily_shortlists(" in _source(cells[10])
+    assert "track_offer_state(" in _source(cells[12])
+    assert "list_tracked_applications(" in _source(cells[13])
     assert _source(cells[6]).count("list_daily_shortlist(") == 1
     assert _source(cells[4]).count("bootstrap.first_login()") == 1
 
@@ -404,3 +441,107 @@ def test_celda_de_primer_login_muestra_mensajes_sin_traza(
     assert SECRET not in out
     assert "Traceback" not in out
     assert "No se pudo abrir el navegador para iniciar sesión." in out
+
+
+# Celdas de código: 0 preparación, 1 login, 2 listado, 3 resultado, 4 listas
+# guardadas, 5 marcar una oferta y 6 candidaturas.
+
+
+def test_listas_guardadas_muestran_dia_nota_y_enlace(
+    project: Path,
+    fake_bootstrap: FakeBootstrap,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    fake_bootstrap.saved = (
+        SavedShortlist(day=date(2026, 12, 9), offers=(_offer(1, 72),)),
+    )
+
+    _, out = _run_cells(0, 4, capsys=capsys)
+
+    assert "2026-12-09 · 1 ofertas" in out
+    assert "72 · Oferta 1 — Empresa 1" in out
+    assert "https://www.linkedin.test/jobs/1" in out
+
+
+def test_sin_listas_guardadas_lo_dice(
+    project: Path,
+    fake_bootstrap: FakeBootstrap,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _, out = _run_cells(0, 4, capsys=capsys)
+
+    assert "Todavía no hay listas guardadas." in out
+
+
+def test_marcar_sin_oferta_pide_el_enlace_y_no_escribe(
+    project: Path,
+    fake_bootstrap: FakeBootstrap,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _, out = _run_cells(0, 5, capsys=capsys)
+
+    assert "Escribe en OFERTA" in out
+    assert fake_bootstrap.track_calls == []
+
+
+def test_marcar_una_oferta_llama_al_seguimiento(
+    project: Path,
+    fake_bootstrap: FakeBootstrap,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    cells = _code_cells()
+    source = _source(cells[5]).replace(
+        'OFERTA = ""', 'OFERTA = "https://www.linkedin.com/jobs/view/4496177439/"'
+    )
+    namespace, _ = _run_cells(0, capsys=capsys)
+    exec(compile(source, "celda-5", "exec"), namespace)
+    out = capsys.readouterr().out
+
+    assert "Oferta 4496177439 marcada como «aplicado»." in out
+    (call,) = fake_bootstrap.track_calls
+    assert call["state"] == "aplicado"
+    assert call["data_dir"] == project / "data"
+
+
+def test_errores_del_seguimiento_muestran_solo_el_mensaje(
+    project: Path,
+    fake_bootstrap: FakeBootstrap,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    fake_bootstrap.tracking_error = real_bootstrap.DailyShortlistError(
+        "Mensaje seguro de prueba."
+    )
+
+    _, out = _run_cells(0, 4, 6, capsys=capsys)
+
+    assert out.count("Mensaje seguro de prueba.") == 2
+    assert "Traceback" not in out
+
+
+def test_candidaturas_muestran_estado_titulo_y_enlace(
+    project: Path,
+    fake_bootstrap: FakeBootstrap,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    fake_bootstrap.applications = (
+        TrackedApplication(
+            linkedin_id="1",
+            state=OfferState.ENTREVISTA,
+            marked_at="2026-12-09T10:00:00Z",
+            url="https://www.linkedin.com/jobs/view/1",
+            title="Junior AI Engineer",
+            company="Menhir AI",
+        ),
+        TrackedApplication(
+            linkedin_id="2",
+            state=OfferState.INTERESA,
+            marked_at="2026-12-08T10:00:00Z",
+            url="https://www.linkedin.com/jobs/view/2",
+        ),
+    )
+
+    _, out = _run_cells(0, 6, capsys=capsys)
+
+    assert "[entrevista] Junior AI Engineer — Menhir AI" in out
+    assert "Marcada: 2026-12-09" in out
+    assert "[interesa] Oferta 2" in out

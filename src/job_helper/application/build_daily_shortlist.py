@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date
 
 from job_helper.application.criteria_source import CriteriaSource
 from job_helper.application.offer_source import OfferSource
 from job_helper.application.offer_state_store import OfferStateStore
 from job_helper.application.profile_source import ProfileSource
 from job_helper.application.run_brake import RunBrake
+from job_helper.application.shortlist_archive import ShortlistArchive
 from job_helper.domain.criteria import Criteria
 from job_helper.domain.fit_score import score_offer
 from job_helper.domain.job_offer import JobOffer
@@ -31,6 +33,8 @@ def build_daily_shortlist(
     criteria: CriteriaSource,
     offers: OfferSource,
     states: OfferStateStore,
+    archive: ShortlistArchive,
+    today: Callable[[], date],
     new_brake: Callable[[], RunBrake],
 ) -> Callable[[BuildDailyShortlistCommand], Shortlist]:
     def execute(command: BuildDailyShortlistCommand) -> Shortlist:
@@ -58,8 +62,12 @@ def build_daily_shortlist(
         for offer in collected:
             states.mark_state(offer.linkedin_id, OfferState.VISTO)
 
+        shortlist = select_shortlist(scored, loaded_criteria.limits)
+        if shortlist.offers:
+            archive.save(today(), shortlist)
+
         brake.finish(result="completed")
-        return select_shortlist(scored, loaded_criteria.limits)
+        return shortlist
 
     return execute
 

@@ -278,3 +278,37 @@ def test_close_is_idempotent(tmp_path: Path) -> None:
     store = _open(tmp_path / "offer-state.sqlite")
     store.close()
     store.close()
+
+
+def test_load_tracked_skips_visto_and_keeps_the_latest_state(tmp_path: Path) -> None:
+    db = tmp_path / "state.sqlite"
+    clock = FixedClock(_FIXED_AT)
+    store = _open_with_clock(db, clock)
+    store.mark_state("1", OfferState.VISTO)
+    store.mark_state("2", OfferState.INTERESA)
+    clock.moment = _LATER_AT
+    store.mark_state("2", OfferState.ENTREVISTA)
+    store.mark_state("3", OfferState.RECHAZADO)
+
+    tracked = {item.linkedin_id: item for item in store.load_tracked()}
+    store.close()
+
+    assert set(tracked) == {"2", "3"}
+    assert tracked["2"].state is OfferState.ENTREVISTA
+    assert tracked["2"].marked_at == "2026-12-04T08:00:05Z"
+
+
+def test_load_tracked_skips_records_it_does_not_recognise(tmp_path: Path) -> None:
+    db = tmp_path / "state.sqlite"
+    store = _open(db)
+    store.mark_state("1", OfferState.APLICADO)
+    conn = sqlite3.connect(db)
+    try:
+        raw = SqliteStore(conn)
+        raw.put(_NAMESPACE, "2", {"state": "otro", "marked_at": "x"})
+        raw.put(_NAMESPACE, "3", {"state": "aplicado"})
+    finally:
+        conn.close()
+
+    assert [item.linkedin_id for item in store.load_tracked()] == ["1"]
+    store.close()

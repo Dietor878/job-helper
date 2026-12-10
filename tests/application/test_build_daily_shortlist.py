@@ -1,7 +1,8 @@
 """Pruebas de build_daily_shortlist con dobles y datos ficticios (TASK-13).
 
 Cubre límite, umbral, marcas `visto`, freno bloqueado, riesgo sin lista parcial,
-cierre del freno con `completed` y que `hiring_contact` no sale del caso de uso.
+cierre del freno con `completed`, la lista guardada del día y que
+`hiring_contact` no sale del caso de uso.
 El freno es un `RunBrake` real sobre un bloqueador y un registro dobles; la
 puntuación se sustituye por totales fijados para que cada test controle el
 resultado.
@@ -11,6 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any
 
 import pytest
@@ -44,6 +46,7 @@ from job_helper.domain.offer_state import OfferState
 from job_helper.domain.profile_terms import ProfileTerms
 from job_helper.domain.search_url import build_search_steps
 from job_helper.domain.seniority import Seniority
+from job_helper.domain.shortlist import SavedShortlist, Shortlist
 from job_helper.domain.volume_budget import volume_budget
 from job_helper.shared.errors import DomainError
 
@@ -195,6 +198,23 @@ class FakeOfferStateStore:
         self.marks.append((linkedin_id, state))
 
 
+class FakeShortlistArchive:
+    def __init__(self, *, events: list[str] | None = None) -> None:
+        self.events = events
+        self.saved: list[tuple[date, Shortlist]] = []
+
+    def save(self, day: date, shortlist: Shortlist) -> None:
+        if self.events is not None:
+            self.events.append("save")
+        self.saved.append((day, shortlist))
+
+    def load_all(self) -> tuple[SavedShortlist, ...]:
+        return ()
+
+
+_TODAY = date(2026, 12, 9)
+
+
 class FakeRunBlocker:
     def __init__(self, *, blocked: bool = False) -> None:
         self.is_blocked = blocked
@@ -227,6 +247,7 @@ class Harness:
     states: FakeOfferStateStore | None = None
     blocker: FakeRunBlocker = field(default_factory=FakeRunBlocker)
     log: FakeRunLogWriter = field(default_factory=FakeRunLogWriter)
+    archive: FakeShortlistArchive = field(default_factory=FakeShortlistArchive)
 
     def __post_init__(self) -> None:
         if self.offers is None:
@@ -243,6 +264,8 @@ class Harness:
             criteria=self.criteria,
             offers=self.offers,
             states=self.states,
+            archive=self.archive,
+            today=lambda: _TODAY,
             new_brake=brake_factory,
         )
         return use_case(BuildDailyShortlistCommand())
@@ -411,6 +434,7 @@ def test_hiring_contact_never_reaches_state_log_or_shortlist(
         repr(harness.states.marks),
         repr(harness.log.entries),
         repr(shortlist.model_dump()),
+        repr(harness.archive.saved),
     ]
     assert all(_CONTACT not in text for text in leaked)
 
@@ -536,6 +560,7 @@ def test_risk_detected_propagates_without_partial_list_or_marks() -> None:
 
     assert harness.states is not None
     assert harness.states.marks == []
+    assert harness.archive.saved == []
     assert events == ["collect"]
 
 
@@ -559,3 +584,32 @@ def test_risk_detected_blocks_the_next_run_and_logs_the_stop() -> None:
 
     assert harness.blocker.block_calls == ["captcha"]
     assert [entry.result for entry in harness.log.entries] == ["stopped_by_risk"]
+
+
+def test_saves_the_shortlist_under_today_after_marking(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fixed_scores(monkeypatch, {"1": 90, "2": 50})
+    events: list[str] = []
+    harness = Harness(
+        events=events,
+        offers=FakeOfferSource((_offer("1"), _offer("2")), events=events),
+        states=FakeOfferStateStore(frozenset(), events=events),
+        archive=FakeShortlistArchive(events=events),
+    )
+
+    shortlist = harness.execute()
+
+    assert harness.archive.saved == [(_TODAY, shortlist)]
+    assert [offer.linkedin_id for offer in shortlist.offers] == ["1"]
+    assert events == ["collect", "mark:1", "mark:2", "save"]
+
+
+def test_empty_shortlist_is_not_saved(monkeypatch: pytest.MonkeyPatch) -> None:
+    _fixed_scores(monkeypatch, {"1": 10})
+    harness = Harness(offers=FakeOfferSource((_offer("1"),), events=[]))
+
+    shortlist = harness.execute()
+
+    assert shortlist.offers == ()
+    assert harness.archive.saved == []

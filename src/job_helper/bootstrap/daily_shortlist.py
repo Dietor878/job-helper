@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,7 @@ from job_helper.infrastructure.storage.criteria import FileCriteriaSource
 from job_helper.infrastructure.storage.profile import FileProfileSource
 from job_helper.infrastructure.storage.run_block import FileRunBlocker
 from job_helper.infrastructure.storage.run_log import JsonRunLog
+from job_helper.infrastructure.storage.shortlist_archive import JsonShortlistArchive
 
 
 def build_daily_shortlist_service(
@@ -35,7 +37,8 @@ def build_daily_shortlist_service(
 
     `page` es una página de Playwright ya abierta; Playwright no se importa aquí.
     `data_dir` se resuelve a ruta absoluta y es la raíz de todos los datos: el
-    bloqueo, el registro y el estado de las ofertas (RF-03).
+    bloqueo, el registro, el estado de las ofertas (RF-03) y las listas
+    guardadas en `shortlists/`, una por día de la fecha local.
     Cada llamada a `new_brake` crea un freno nuevo, con su bloqueo y su registro
     en `data_dir` (RF-14).
     """
@@ -52,5 +55,7 @@ def build_daily_shortlist_service(
         criteria=FileCriteriaSource(criteria_path),
         offers=LinkedInJobSearch(page),
         states=SqliteOfferStateStore(root / "offer-state.sqlite"),
+        archive=JsonShortlistArchive(root / "shortlists"),
+        today=date.today,
         new_brake=new_brake,
     )

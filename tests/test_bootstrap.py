@@ -151,7 +151,7 @@ def test_use_case_receives_no_memory(
     monkeypatch: pytest.MonkeyPatch,
     no_network: None,
 ) -> None:
-    """El caso de uso recibe solo perfil, criterios, ofertas, estado y freno."""
+    """El caso de uso recibe perfil, criterios, ofertas, estado, archivo y freno."""
     captured: dict[str, Any] = {}
     original = bootstrap_module.build_daily_shortlist
 
@@ -163,7 +163,15 @@ def test_use_case_receives_no_memory(
 
     _build(tmp_path, FakePage())
 
-    assert set(captured) == {"profile", "criteria", "offers", "states", "new_brake"}
+    assert set(captured) == {
+        "profile",
+        "criteria",
+        "offers",
+        "states",
+        "archive",
+        "today",
+        "new_brake",
+    }
 
 
 def test_bootstrap_no_exporta_el_borrado_de_la_memoria() -> None:

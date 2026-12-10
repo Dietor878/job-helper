@@ -38,6 +38,8 @@ def test_catalog_is_shared() -> None:
         "several_locations",
         "geo_mismatch",
         "invalid_posted_within",
+        "invalid_offer_reference",
+        "untracked_state",
     }
     assert REASONS["weights_sum"].kind == Kind.VALIDATION
     assert all(spec.kind == Kind.VALIDATION for spec in REASONS.values())

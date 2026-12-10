@@ -18,7 +18,7 @@ No hay despliegue multiusuario ni servicio remoto: el sistema se ejecuta solo en
 
 Modelos: ninguno. La puntuación es determinista. La memoria semántica con embeddings de la API de OpenCode se retiró el 2026-12-09, porque nada leía de ella.
 
-Datos: ofertas públicas de LinkedIn; el perfil local de la persona (`profile.md`, ignorado); el título y la descripción de cada oferta evaluada, que solo se leen en memoria; el ID de LinkedIn y el estado de cada oferta, en `data/offer-state.sqlite`. El detalle de qué se guarda, dónde y durante cuánto tiempo está en el README, sección «Datos locales y borrado», y en `docs/dpia.md`. Langfuse v4.90.0 guarda trazas locales con retención de 30 días. No hay model-card ni data-card: no hay modelo propio ni dataset de entrenamiento.
+Datos: ofertas públicas de LinkedIn; el perfil local de la persona (`profile.md`, ignorado); la descripción de cada oferta evaluada, que solo se lee en memoria; el ID de LinkedIn y el estado de cada oferta, incluido el seguimiento de candidaturas, en `data/offer-state.sqlite`; y las listas del día, con título, empresa, URL y puntuaciones, en `data/shortlists/`. El detalle de qué se guarda, dónde y durante cuánto tiempo está en el README, sección «Datos locales y borrado», y en `docs/dpia.md`. Langfuse v4.90.0 guarda trazas locales con retención de 30 días. No hay model-card ni data-card: no hay modelo propio ni dataset de entrenamiento.
 
 El contacto de contratación de las ofertas incluye datos personales de terceros; el tratamiento y el aviso están en `docs/dpia.md` y en el README.
 

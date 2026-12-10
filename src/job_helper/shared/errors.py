@@ -48,6 +48,20 @@ REASONS: dict[str, ReasonSpec] = {
         kind=Kind.VALIDATION,
         message="La antigüedad de la publicación no es un valor válido.",
     ),
+    "invalid_offer_reference": ReasonSpec(
+        kind=Kind.VALIDATION,
+        message=(
+            "La oferta debe ser su ID de LinkedIn o un enlace que lo contenga, "
+            "como https://www.linkedin.com/jobs/view/1234567890/."
+        ),
+    ),
+    "untracked_state": ReasonSpec(
+        kind=Kind.VALIDATION,
+        message=(
+            "El estado debe ser uno de estos: interesa, aplicado, entrevista "
+            "o rechazado."
+        ),
+    ),
 }
 
 

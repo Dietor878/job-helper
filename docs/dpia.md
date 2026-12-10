@@ -17,17 +17,18 @@ La finalidad es recoger, filtrar y puntuar ofertas de LinkedIn para una persona,
 El tratamiento incluye también la shortlist diaria. El flujo de datos es este:
 
 - Ningún dato sale de la máquina salvo la navegación por LinkedIn: no hay API de IA ni encargados. El perfil, el título y la descripción de cada oferta solo se leen en memoria durante la ejecución.
-- `data/offer-state.sqlite` guarda solo el ID de LinkedIn, el estado de cada oferta (`visto`, `rechazado` o `aplicado`) y la fecha de marcado en UTC.
+- `data/offer-state.sqlite` guarda solo el ID de LinkedIn, el estado de cada oferta (`visto`, `interesa`, `aplicado`, `entrevista` o `rechazado`) y la fecha de marcado en UTC. `visto` lo escribe la shortlist; los demás los marca la persona para seguir sus candidaturas.
+- `data/shortlists/AAAA-MM-DD.json` guarda la lista de cada día con ofertas: ID, título, empresa, modalidad, ubicación, URL, señales de confianza, tamaño y puntuaciones de, como máximo, cinco ofertas por ejecución. No guarda la descripción ni `hiring_contact`.
 
 Plazos de conservación:
 
-- El texto del perfil, los títulos y las descripciones de las ofertas no se guardan: solo viven en memoria durante la ejecución.
+- El texto del perfil y las descripciones de las ofertas no se guardan: solo viven en memoria durante la ejecución. Los títulos solo se guardan para las ofertas de la lista del día, en `data/shortlists/`.
 - `hiring_contact` vive solo en memoria durante la ejecución: no se escribe en disco, no entra en el estado, en los errores ni en el log.
 - Las URLs de las ofertas abiertas quedan solo como visitas saneadas registradas por el freno en `data/runs.jsonl`, que también recoge cada ejecución de la shortlist.
 - La recolección escribe en LinkedIn la consulta y la ubicación que salen de `criteria.yaml`: los roles y la modalidad en la caja de búsqueda, y la ubicación en su filtro. Son los mismos datos que antes iban en la URL. No se recoge ningún campo nuevo, y la fecha se aplica con clics en el filtro de fecha.
 - Si una versión futura persiste `hiring_contact`, la conservación y el aviso del art. 14.5.b se reevalúan antes de ese cambio.
 - `profile.md` y `criteria.yaml` se conservan en la máquina de la persona hasta que los edita o borra a mano, sin borrado automático.
-- El log de ejecuciones (`data/runs.jsonl`), el fichero de bloqueo (`data/run-block`) y el estado con su fecha de marcado (`data/offer-state.sqlite`) se conservan en `data/`, ignorado por git, hasta que la persona los borra a mano.
+- El log de ejecuciones (`data/runs.jsonl`), el fichero de bloqueo (`data/run-block`), el estado con su fecha de marcado (`data/offer-state.sqlite`) y las listas guardadas (`data/shortlists/`) se conservan en `data/`, ignorado por git, hasta que la persona los borra a mano.
 - Las trazas de Langfuse se conservan 30 días.
 
 ## 2. Necesidad y proporcionalidad
@@ -49,7 +50,8 @@ Los datos se guardan en local y los ficheros reales están fuera de git; los pue
 | Conservar el perfil y los criterios locales sin borrado automático | media | media | DP-01, RGPD 5 |
 | Añadir puntuación o ranking sin revisar impacto | media | media | DP-14, RGPD 35 |
 | Recoger nombres de terceros del equipo de contratación sin informarles individualmente | media | baja | DP-06, DP-01, RGPD 14, RGPD 5 |
-| Revelar cuándo la persona actuó sobre una oferta: `marked_at` guarda la fecha de `rechazado` y `aplicado`, que sí son acciones de la persona; la de `visto` la escribe la shortlist al evaluar la oferta | media | baja | DP-01, RGPD 5 |
+| Revelar cuándo la persona actuó sobre una oferta: `marked_at` guarda la fecha de `interesa`, `aplicado`, `entrevista` y `rechazado`, que sí son acciones de la persona; la de `visto` la escribe la shortlist al evaluar la oferta | media | baja | DP-01, RGPD 5 |
+| Conservar títulos y empresas de las ofertas de la lista del día, que junto con el seguimiento dibujan el historial de búsqueda de la persona | media | baja | DP-01, RGPD 5 |
 
 La puntuación valora ofertas contra el perfil; no valora personas, así que DP-08 no aplica.
 
@@ -64,6 +66,7 @@ Los interesados son la persona que configura y usa el proyecto y los reclutadore
 | Conservación sin borrado automático | Plazos documentados en la sección 1: no se guardan perfiles, títulos ni descripciones; la persona borra los ficheros locales a mano cuando deja de buscar | documentado; borrado manual |
 | Puntuación sin revisar | Puntuación determinista (`score_offer`), sin modelo ni azar y sin valoración de personas. Repetir la DPIA al añadir un modelo que puntúe | implementado en fit_score.py; revisado con la shortlist |
 | Datos de terceros del equipo de contratación | Del detalle solo se extraen descripción, contacto, señales y tamaño (`extract_offer_detail`), sin imágenes ni otras secciones; `hiring_contact` vive solo en memoria, sin persistencia, y no entra en el estado, los errores ni el log; fixtures de tests con datos ficticios; aviso publicado en el README (RGPD 14.5.b) | implementado en offer_detail.py y linkedin_jobs.py; documentado en el README y en la sección 2 |
+| Listas guardadas con títulos y empresas | Solo se guardan las ofertas de la lista del día, como máximo cinco por ejecución, con los campos que ya muestra el notebook; sin descripción ni `hiring_contact`; en `data/`, ignorado por git; la persona borra `data/shortlists/` o el fichero de un día cuando quiere | implementado en shortlist_archive.py; borrado manual |
 | Fecha de marcado que revela el comportamiento de la persona | El registro guarda solo el estado y la fecha en UTC, sin campos adicionales. La fecha de `visto` la escribe la shortlist al evaluar la oferta, y la de `rechazado` y `aplicado` la escribe el adaptador al llamar a los atajos. Todas siguen el plazo del estado, se borran a mano con `data/offer-state.sqlite`, ninguna lectura del código las usa ni las envía fuera, y `data/` está ignorada por git | implementado en offer_state.py; borrado manual |
 
 Las medidas las revisa la persona responsable, que es la única interesada principal. Los reclutadores son terceros interesados con un impacto mínimo según la sección 3.
@@ -90,6 +93,7 @@ Documento orientativo: no certifica cumplimiento ni es asesoramiento jurídico.
 - **2026-12-03:** revalidación al entrar la shortlist diaria, la API de OpenCode y la memoria semántica. Las secciones 1 a 4 se revisaron. Consultas legales respondidas sobre el encargo y la conservación del texto de ofertas en la memoria; la verificación del contrato de encargo sigue pendiente.
 - **2026-12-03:** revalidación al añadir los estados `rechazado` y `aplicado` con su fecha de marcado. El plazo no cambia con los estados nuevos.
 - **2026-12-04:** revalidación al cambiar la recolección. La búsqueda escribe la consulta y la ubicación en LinkedIn y hace clic en los filtros, en lugar de construir URLs. Los datos que salen de la máquina, su destino y las medidas no cambian; la base jurídica, los plazos y la conclusión no cambian. Pendiente de revisión por la persona responsable.
+- **2026-12-09:** revalidación al añadir las listas guardadas (`data/shortlists/`) y el seguimiento de candidaturas (estados `interesa` y `entrevista`). Se conservan el título, la empresa, la ubicación, la URL y las puntuaciones de las ofertas de la lista del día; la descripción y `hiring_contact` siguen sin guardarse. No sale ningún dato nuevo de la máquina. Pendiente de revisión por la persona responsable.
 - **2026-12-09:** revalidación al quitar la memoria semántica (Mem0 y Qdrant) y la API de OpenCode. Desaparecen el encargado, el envío del perfil y de las ofertas fuera de la máquina y la conservación de descripciones; de cada oferta solo queda su ID y su estado. Los riesgos y medidas ligados a la API y a la memoria salen de las secciones 3 y 4. Pendiente de revisión por la persona responsable.
 
 Fuentes: `docs/CONSTITUTION.md`, sección «Datos personales»; `README.md`; `.env.example`; `.gitignore`; `.langfuse/docker-compose.yml`; `src/job_helper/domain/deduplication.py`, `src/job_helper/domain/offer_detail.py`, `src/job_helper/domain/search_url.py`, `src/job_helper/domain/risk_signal.py`, `src/job_helper/application/run_brake.py`, `src/job_helper/application/build_daily_shortlist.py`, `src/job_helper/application/offer_state_store.py`, `src/job_helper/infrastructure/storage/run_block.py`, `src/job_helper/infrastructure/storage/run_log.py`, `src/job_helper/infrastructure/browser/linkedin_jobs.py`, `src/job_helper/infrastructure/browser/open_chrome.py`, `src/job_helper/infrastructure/ai/offer_state.py`, `src/job_helper/bootstrap/daily_shortlist.py`, `src/job_helper/bootstrap/list_daily_shortlist.py`; entrevista (2026-12-01); consultas legales respondidas (2026-12-02 y 2026-12-03).
