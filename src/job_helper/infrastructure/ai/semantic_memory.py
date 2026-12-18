@@ -1,5 +1,6 @@
 """Memoria semántica con Mem0: perfil y ofertas puntuadas, con la API de OpenCode.
 
+La memoria es opcional: sin OpenCode configurado se usa `NoSemanticMemory`.
 Los embeddings van a la API de OpenCode y el chat de Mem0 no se usa: Mem0 se
 llama sin inferencia. Los vectores van a una instancia de Qdrant propia,
 separada del RAG de documentación. El contacto de contratación no entra en
@@ -81,6 +82,23 @@ class AiSettings:
         chat_model = env.get("OPENCODE_CHAT_MODEL", "").strip() or DEFAULT_CHAT_MODEL
         return cls(base_url=base_url, api_key=api_key, chat_model=chat_model)
 
+    @classmethod
+    def from_env_optional(
+        cls, environ: Mapping[str, str] | None = None
+    ) -> AiSettings | None:
+        """Como `from_env`, pero devuelve `None` si OpenCode no está configurado.
+
+        Sin `OPENCODE_BASE_URL` ni `OPENCODE_API_KEY`, la memoria queda
+        desactivada. Con solo una de las dos, falla como `from_env` y la nombra.
+        """
+        env = os.environ if environ is None else environ
+        if not any(
+            env.get(name, "").strip()
+            for name in ("OPENCODE_BASE_URL", "OPENCODE_API_KEY")
+        ):
+            return None
+        return cls.from_env(env)
+
 
 def _required(env: Mapping[str, str], name: str) -> str:
     value = env.get(name, "").strip()
@@ -117,6 +135,25 @@ class _Mem0Client(Protocol):
     ) -> Any: ...
 
     def delete(self, memory_id: str) -> Any: ...
+
+
+class NoSemanticMemory:
+    """Memoria desactivada: satisface `SemanticMemory` sin guardar nada.
+
+    Se usa cuando OpenCode no está configurado. La shortlist no lee la memoria,
+    así que el resultado es el mismo; solo no se guardan vectores ni historial,
+    y no hace falta Qdrant.
+    """
+
+    def remember_profile(self, text: str) -> None:
+        """No guarda el perfil."""
+
+    def remember_offer(self, record: OfferMemory) -> None:
+        """No guarda la oferta."""
+
+    def forget_offers_saved_before(self, cutoff: datetime) -> int:
+        """No hay ofertas guardadas: no suprime ninguna."""
+        return 0
 
 
 class Mem0SemanticMemory:

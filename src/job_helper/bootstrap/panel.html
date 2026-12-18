@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="job-helper-token" content="{{token}}">
+<title>Ofertas de job-helper</title>
+<link rel="icon" href="data:,">
+<style nonce="{{nonce}}">
+  :root {
+    --bg: #faf9f5; --panel: #fff; --fg: #1f1e1c; --muted: #6b6861; --line: #e3e0d6;
+    --track: #ebe8de; --bar: #2f6fb5; --error: #a8321f; --ok: #2d6a3e;
+    --serif: Georgia, "Times New Roman", serif;
+    --sans: system-ui, "Segoe UI", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1f1e1c; --panel: #292826; --fg: #f2f0e9; --muted: #aaa69b; --line: #403e39;
+      --track: #3a3834; --bar: #75abe6; --error: #f09383; --ok: #8fcb9d;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 var(--sans); }
+  main { max-width: 1120px; margin: 0 auto; padding: 32px 20px 64px; }
+  header { display: flex; flex-wrap: wrap; gap: 12px 24px; justify-content: space-between; align-items: flex-start; }
+  h1 { font: 400 30px/1.2 var(--serif); margin: 0 0 8px; }
+  h2 { font-size: 18px; font-weight: 600; margin: 36px 0 6px; }
+  .lead { margin: 0; max-width: 60ch; }
+  .note { color: var(--muted); font-size: 13px; margin: 0 0 14px; }
+  button, select { font: inherit; font-size: 13px; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: 5px 10px; }
+  button { cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--muted); }
+  button:disabled { opacity: .5; cursor: default; }
+  button.primary, button[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+  :focus-visible { outline: 2px solid var(--bar); outline-offset: 2px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .notice { border: 1px solid var(--line); border-left: 3px solid var(--bar); background: var(--panel); border-radius: 7px; padding: 10px 14px; margin: 18px 0 0; white-space: pre-line; }
+  .notice.error { border-left-color: var(--error); }
+  .notice.done { border-left-color: var(--ok); }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+  .top { display: flex; justify-content: space-between; gap: 12px; }
+  .top > div { min-width: 0; overflow-wrap: anywhere; }
+  .top > .score { flex: none; font: 400 28px/1 var(--serif); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .score small { font: 13px var(--sans); color: var(--muted); }
+  a { color: inherit; }
+  .offer { font-weight: 600; text-decoration: none; }
+  .offer:hover { text-decoration: underline; }
+  .company { color: var(--muted); font-size: 13px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .chip { font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 1px 8px; }
+  .bars { display: grid; grid-template-columns: auto 1fr 2.2em; gap: 4px 10px; align-items: center; font-size: 13px; }
+  .bars span { color: var(--muted); }
+  .bars b { font-weight: 400; text-align: right; font-variant-numeric: tabular-nums; }
+  .bar { height: 6px; background: var(--track); border-radius: 3px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--bar); border-radius: 3px; }
+  .foot { margin-top: auto; display: grid; gap: 8px; }
+  .link { font-size: 13px; }
+  .controls { display: flex; align-items: center; gap: 8px; margin: 10px 0; color: var(--muted); font-size: 13px; }
+  .tablewrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; white-space: nowrap; }
+  td:nth-child(2) { min-width: 200px; }
+  td .actions { flex-wrap: nowrap; }
+  td button { white-space: nowrap; }
+  th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.in td:first-child { font-weight: 700; }
+  .empty { color: var(--muted); }
+  dialog { width: min(760px, calc(100vw - 32px)); max-height: 85vh; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
+  dialog::backdrop { background: rgb(0 0 0 / .45); }
+  dialog h2 { margin: 0 0 12px; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.55 var(--sans); margin: 0 0 16px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Ofertas de job-helper</h1>
+      <p class="lead" id="resumen">Cargando ofertas…</p>
+    </div>
+    <div class="actions">
+      <button class="primary" id="buscar" data-job>Buscar ofertas</button>
+      <button id="login" data-job>Iniciar sesión en LinkedIn</button>
+    </div>
+  </header>
+  <p class="notice" id="aviso" role="status" hidden></p>
+  <p class="notice error" id="bloqueo" hidden>LinkedIn mostró una señal de riesgo y las búsquedas están bloqueadas. Revisa la ventana de Chrome y después borra a mano el fichero data/run-block.</p>
+
+  <h2>Tu lista</h2>
+  <p class="note"><span id="lista-nota"></span> Cada barra es una de las seis notas, de 0 a 100.</p>
+  <div class="cards" id="tarjetas"></div>
+
+  <h2>Todas las ofertas guardadas</h2>
+  <div class="controls">
+    <label for="filtro">Mostrar</label>
+    <select id="filtro">
+      <option value="todas">Todas</option>
+      <option value="lista">Solo las que superan el umbral</option>
+      <option value="cerca" id="cerca">Las que se quedaron cerca</option>
+      <option value="pendiente">Pendientes</option>
+      <option value="aplicado">Aplicadas</option>
+      <option value="rechazado">Rechazadas</option>
+    </select>
+  </div>
+  <div class="tablewrap">
+    <table>
+      <thead><tr>
+        <th class="num">Nota</th><th>Oferta</th><th>Empresa</th><th>Modalidad</th><th>Empleados</th>
+        <th class="num">Stack</th><th class="num">Nivel</th><th class="num">Confianza</th><th class="num">Tamaño</th>
+        <th>Leída</th><th>Decisión</th><th>Documentos</th>
+      </tr></thead>
+      <tbody id="tabla"></tbody>
+    </table>
+  </div>
+</main>
+
+<dialog id="documento" aria-labelledby="documento-titulo">
+  <h2 id="documento-titulo"></h2>
+  <pre id="documento-texto"></pre>
+  <div class="actions">
+    <button class="primary" id="copiar">Copiar</button>
+    <button id="rehacer" data-job>Generar de nuevo</button>
+    <button id="cerrar">Cerrar</button>
+  </div>
+</dialog>
+
+<script nonce="{{nonce}}">
+'use strict';
+const $ = (id) => document.getElementById(id);
+const TOKEN = document.querySelector('meta[name="job-helper-token"]').content;
+const NOTAS = [['stack', 'Stack'], ['nivel', 'Nivel'], ['modalidad_ubicacion', 'Modalidad'],
+  ['salario', 'Salario'], ['confianza', 'Confianza'], ['tamano', 'Tamaño']];
+const DECISIONES = [['pendiente', 'Pendiente'], ['aplicado', 'Aplicada'], ['rechazado', 'Rechazada']];
+const DOCUMENTOS = [['cover-letter', 'carta'], ['cv', 'CV']];
+const EN_MARCHA = {
+  buscar: 'Buscando ofertas en LinkedIn. Puede tardar varios minutos; no cierres la ventana de Chrome.',
+  login: 'Inicia sesión en la ventana de Chrome que se ha abierto y ciérrala por completo al terminar.',
+  documento: 'El modelo local está redactando el documento. Puede tardar unos minutos.',
+};
+const CERCA = 5;
+let datos = null;
+let ocupado = false;
+let abierto = null;
+
+async function api(ruta, cuerpo) {
+  let r;
+  try {
+    r = await fetch('/api/' + ruta, {
+      method: cuerpo ? 'POST' : 'GET',
+      headers: { 'X-Job-Helper-Token': TOKEN, ...(cuerpo && { 'Content-Type': 'application/json' }) },
+      body: cuerpo && JSON.stringify(cuerpo),
+    });
+  } catch {
+    throw new Error('El panel no responde. Comprueba que su ventana sigue abierta.');
+  }
+  const json = await r.json();
+  if (!r.ok) throw new Error(json.error);
+  return json;
+}
+
+function el(tag, clase, texto) {
+  const n = document.createElement(tag);
+  if (clase) n.className = clase;
+  if (texto !== undefined) n.textContent = texto;
+  return n;
+}
+
+function aviso(texto, tipo = '') {
+  $('aviso').hidden = !texto;
+  $('aviso').className = 'notice ' + tipo;
+  $('aviso').textContent = texto;
+}
+
+const fecha = (iso) => new Date(iso).toLocaleDateString('es-ES');
+const enlace = (o) => /^https:\/\//.test(o.url) ? o.url : null;
+
+function titulo(o, clase, texto) {
+  const url = enlace(o);
+  const n = el(url ? 'a' : 'span', clase, texto);
+  if (url) { n.href = url; n.target = '_blank'; n.rel = 'noopener noreferrer'; }
+  return n;
+}
+
+function boton(texto, accion, trabajo) {
+  const b = el('button', '', texto);
+  if (trabajo) { b.dataset.job = ''; b.disabled = ocupado; }
+  b.addEventListener('click', accion);
+  return b;
+}
+
+async function decidir(o, decision) {
+  try {
+    o.estado = (await api('decision', { id: o.id, decision })).estado;
+    aviso(`«${o.titulo}» queda como ${o.estado}.`, 'done');
+  } catch (e) { aviso(e.message, 'error'); }
+  pintar();
+}
+
+async function verDocumento(o, tipo) {
+  try {
+    const { texto } = await api(`documentos/${o.id}/${tipo}`);
+    abierto = { o, tipo };
+    $('documento-titulo').textContent = `${tipo === 'cv' ? 'CV' : 'Carta'} para ${o.empresa}`;
+    $('documento-texto').textContent = texto;
+    $('copiar').textContent = 'Copiar';
+    if (!$('documento').open) $('documento').showModal();
+  } catch (e) { aviso(e.message, 'error'); }
+}
+
+const generar = (o, tipo) => lanzar('documento', { id: o.id, tipo });
+
+function documentos(o) {
+  const grupo = el('div', 'actions');
+  DOCUMENTOS.forEach(([tipo, nombre]) => {
+    grupo.append(o.documentos.includes(tipo)
+      ? boton('Ver ' + nombre, () => verDocumento(o, tipo))
+      : boton('Generar ' + nombre, () => generar(o, tipo), true));
+  });
+  return grupo;
+}
+
+function tarjeta(o) {
+  const card = el('article', 'card');
+  const top = el('div', 'top');
+  const head = el('div');
+  head.append(titulo(o, 'offer', o.titulo), el('div', 'company', [o.empresa, o.ubicacion].filter(Boolean).join(' · ')));
+  const score = el('div', 'score', String(o.nota));
+  score.append(el('small', '', ' /100'));
+  top.append(head, score);
+
+  const chips = el('div', 'chips');
+  const textos = [o.modalidad === 'Sin dato' ? 'Modalidad sin dato' : o.modalidad];
+  if (o.empleados) textos.push(o.empleados + ' empleados');
+  textos.push(...o.senales.filter((s) => s !== 'número de empleados'));
+  textos.forEach((t) => chips.append(el('span', 'chip', t)));
+
+  const bars = el('div', 'bars');
+  NOTAS.forEach(([campo, nombre]) => {
+    const bar = el('div', 'bar');
+    const fill = el('i');
+    fill.style.width = o[campo] + '%';
+    bar.append(fill);
+    bars.append(el('span', '', nombre), bar, el('b', '', String(o[campo])));
+  });
+
+  const foot = el('div', 'foot');
+  const decisiones = el('div', 'actions');
+  DECISIONES.forEach(([valor, nombre]) => {
+    const b = boton(nombre, () => decidir(o, valor));
+    b.setAttribute('aria-pressed', String(o.estado === valor));
+    decisiones.append(b);
+  });
+  foot.append(decisiones, documentos(o));
+  if (enlace(o)) foot.append(titulo(o, 'link', 'Abrir en LinkedIn →'));
+  card.append(top, chips, bars, foot);
+  return card;
+}
+
+function fila(o) {
+  const tr = el('tr', o.en_lista ? 'in' : '');
+  const oferta = el('td');
+  oferta.append(titulo(o, 'offer', o.titulo));
+  const sel = el('select');
+  sel.setAttribute('aria-label', 'Decisión sobre ' + o.titulo);
+  if (o.estado === 'visto') sel.add(new Option('Sin decidir', 'visto'));
+  DECISIONES.forEach(([valor, nombre]) => sel.add(new Option(nombre, valor)));
+  sel.value = o.estado;
+  sel.addEventListener('change', () => decidir(o, sel.value));
+  const decision = el('td');
+  decision.append(sel);
+  tr.append(el('td', 'num', String(o.nota)), oferta, el('td', '', o.empresa), el('td', '', o.modalidad),
+    el('td', '', o.empleados || '—'));
+  ['stack', 'nivel', 'confianza', 'tamano'].forEach((c) => tr.append(el('td', 'num', String(o[c]))));
+  const docs = el('td');
+  docs.append(documentos(o));
+  tr.append(el('td', '', fecha(o.leida)), decision, docs);
+  return tr;
+}
+
+function pintar() {
+  if (!datos) return;
+  const { ofertas, umbral } = datos;
+  const superan = ofertas.filter((o) => o.en_lista);
+  $('resumen').textContent = ofertas.length
+    ? `Última lectura: ${fecha(datos.fecha)}. Ofertas guardadas: ${ofertas.length}. Superan tu umbral de ${umbral} puntos: ${superan.length}.`
+    : 'Todavía no hay ofertas guardadas. Pulsa «Buscar ofertas» para empezar.';
+  if (datos.danadas) $('resumen').textContent += ` Ficheros de oferta dañados que no se pueden leer: ${datos.danadas}.`;
+  $('bloqueo').hidden = !datos.bloqueo;
+  $('cerca').textContent = `Las que se quedaron cerca (${umbral - CERCA}–${umbral - 1})`;
+
+  const abierta = (o) => o.estado === 'visto' || o.estado === 'pendiente';
+  const cerca = (o) => o.nota >= umbral - CERCA && o.nota < umbral;
+  const lista = (superan.length ? superan : ofertas.filter(cerca)).filter(abierta);
+  $('lista-nota').textContent = superan.length || !lista.length
+    ? 'Las ofertas que superan el umbral y siguen sin decidir o pendientes, de mayor a menor nota.'
+    : `Ninguna oferta supera el umbral de ${umbral}. Estas son las que se quedaron a ${CERCA} puntos o menos.`;
+  $('tarjetas').replaceChildren(...(lista.length ? lista.map(tarjeta)
+    : [el('p', 'empty', superan.length ? 'Ya has decidido sobre todas las que superan el umbral.' : 'Ninguna oferta supera el umbral.')]));
+
+  const filtro = $('filtro').value;
+  const visibles = ofertas.filter((o) => filtro === 'todas'
+    || (filtro === 'lista' && o.en_lista)
+    || (filtro === 'cerca' && cerca(o))
+    || o.estado === filtro);
+  const vacia = el('tr');
+  const celda = el('td', 'empty', 'No hay ofertas con este filtro.');
+  celda.colSpan = 12;
+  vacia.append(celda);
+  $('tabla').replaceChildren(...(visibles.length ? visibles.map(fila) : [vacia]));
+}
+
+async function cargar() {
+  try { datos = await api('ofertas'); } catch (e) {
+    if (!datos) $('resumen').textContent = 'No se pudieron cargar las ofertas.';
+    aviso(e.message, 'error');
+    return false;
+  }
+  pintar();
+  return true;
+}
+
+function ocupar(valor) {
+  ocupado = valor;
+  document.querySelectorAll('[data-job]').forEach((b) => { b.disabled = valor; });
+}
+
+async function lanzar(ruta, cuerpo = {}) {
+  ocupar(true);
+  try { await api(ruta, cuerpo); } catch (e) {
+    ocupar(false);
+    aviso(e.message, 'error');
+    return;
+  }
+  seguir();
+}
+
+async function seguir() {
+  let t;
+  try { t = await api('trabajo'); } catch (e) {
+    ocupar(false);
+    aviso(e.message, 'error');
+    return;
+  }
+  if (t.state === 'running') {
+    ocupar(true);
+    aviso(EN_MARCHA[t.kind]);
+    setTimeout(seguir, 2000);
+    return;
+  }
+  ocupar(false);
+  if (t.state === 'idle') return;
+  if (await cargar()) aviso(t.message, t.state);
+}
+
+$('buscar').addEventListener('click', () => lanzar('buscar'));
+$('login').addEventListener('click', () => lanzar('login'));
+$('filtro').addEventListener('change', pintar);
+$('cerrar').addEventListener('click', () => $('documento').close());
+$('rehacer').addEventListener('click', () => { $('documento').close(); generar(abierto.o, abierto.tipo); });
+$('copiar').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText($('documento-texto').textContent);
+    $('copiar').textContent = 'Copiado';
+  } catch { $('copiar').textContent = 'No se pudo copiar'; }
+});
+cargar().then((ok) => { if (ok) seguir(); });
+</script>
+</body>
+</html>

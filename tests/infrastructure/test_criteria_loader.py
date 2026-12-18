@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -129,6 +130,45 @@ def test_accepted_languages_stay_independent(tmp_path: Path) -> None:
     assert criteria.exclusions.required_languages == ("alemán",)
 
 
+def test_example_template_loads_experience_levels() -> None:
+    criteria = load_criteria(CRITERIA_EXAMPLE)
+    for search in criteria.searches:
+        assert search.experience_levels == ("Administrador", "Sénior")
+
+
+def test_missing_experience_levels_does_not_filter(tmp_path: Path) -> None:
+    document = _read_example_document()
+    del document["searches"][0]["experience_levels"]
+    path = _write_criteria(tmp_path, "criteria.yaml", document)
+    assert load_criteria(path).searches[0].experience_levels == ()
+
+
+def test_example_template_loads_max_experience_years() -> None:
+    criteria = load_criteria(CRITERIA_EXAMPLE)
+    assert criteria.exclusions.max_experience_years == 5
+
+
+def test_missing_max_experience_years_does_not_filter(tmp_path: Path) -> None:
+    document = _read_example_document()
+    del document["exclusions"]["max_experience_years"]
+    path = _write_criteria(tmp_path, "criteria.yaml", document)
+    assert load_criteria(path).exclusions.max_experience_years is None
+
+
+def test_negative_max_experience_years_is_rejected(tmp_path: Path) -> None:
+    document = _read_example_document()
+    document["exclusions"]["max_experience_years"] = -1
+    path = _write_criteria(tmp_path, "criteria.yaml", document)
+    with pytest.raises(CriteriaLoadError) as exc_info:
+        load_criteria(path)
+    _assert_load_error(
+        exc_info.value,
+        path=path,
+        field="exclusions.max_experience_years",
+        cause_type=ValidationError,
+    )
+
+
 def test_default_path_reads_cwd_criteria_yaml(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -189,7 +229,8 @@ def test_rubric_weights_surface_domain_error(tmp_path: Path) -> None:
             "directorio",
             lambda root: (root / "carpeta").mkdir() or root / "carpeta",
             False,
-            IsADirectoryError,
+            # Windows da PermissionError al abrir una carpeta como fichero.
+            PermissionError if sys.platform == "win32" else IsADirectoryError,
             (),
         ),
         (

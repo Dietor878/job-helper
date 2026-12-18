@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 PROFILE_EXAMPLE = ROOT / "profile.example.md"
 CRITERIA_EXAMPLE = ROOT / "criteria.example.yaml"
+COVER_LETTER_EXAMPLE = ROOT / "cover-letter.example.md"
+CV_EXAMPLE = ROOT / "cv.example.md"
 
 TRUST_SIGNALS = [
     "verified_page",
@@ -68,10 +72,21 @@ def _markdown_headers(text: str) -> list[str]:
     return headers
 
 
-def _git_check_ignore(relative_path: str) -> int:
+@pytest.fixture
+def ignore_repo(tmp_path: Path) -> Path:
+    """Repositorio vacío con el `.gitignore` del proyecto.
+
+    Así la prueba no depende de que la carpeta del proyecto sea un repositorio git.
+    """
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    shutil.copy(ROOT / ".gitignore", tmp_path / ".gitignore")
+    return tmp_path
+
+
+def _git_check_ignore(repo: Path, relative_path: str) -> int:
     return subprocess.run(
         ["git", "check-ignore", "-q", relative_path],
-        cwd=ROOT,
+        cwd=repo,
         check=False,
     ).returncode
 
@@ -152,11 +167,35 @@ def test_criteria_example_matches_contract() -> None:
     assert data["rules"]["missing_salary_does_not_penalize"] is True
 
 
-def test_real_profile_and_criteria_are_ignored() -> None:
-    assert _git_check_ignore("profile.md") == 0
-    assert _git_check_ignore("criteria.yaml") == 0
+def test_real_profile_and_criteria_are_ignored(ignore_repo: Path) -> None:
+    assert _git_check_ignore(ignore_repo, "profile.md") == 0
+    assert _git_check_ignore(ignore_repo, "criteria.yaml") == 0
+    assert _git_check_ignore(ignore_repo, "cover-letter.md") == 0
+    assert _git_check_ignore(ignore_repo, "cv.md") == 0
 
 
-def test_example_templates_are_not_ignored() -> None:
-    assert _git_check_ignore("profile.example.md") == 1
-    assert _git_check_ignore("criteria.example.yaml") == 1
+def test_example_templates_are_not_ignored(ignore_repo: Path) -> None:
+    assert _git_check_ignore(ignore_repo, "profile.example.md") == 1
+    assert _git_check_ignore(ignore_repo, "criteria.example.yaml") == 1
+    assert _git_check_ignore(ignore_repo, "cover-letter.example.md") == 1
+    assert _git_check_ignore(ignore_repo, "cv.example.md") == 1
+
+
+def test_gitignore_lists_the_real_letter_and_cv() -> None:
+    lines = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+
+    assert "cover-letter.md" in lines
+    assert "cv.md" in lines
+
+
+def test_letter_and_cv_examples_are_fictitious_and_explain_the_copy() -> None:
+    for path, copy in (
+        (COVER_LETTER_EXAMPLE, "cover-letter.md"),
+        (CV_EXAMPLE, "cv.md"),
+    ):
+        text = path.read_text(encoding="utf-8")
+        assert text.startswith("<!--")
+        assert f"Cópia{'la' if copy.startswith('cover') else 'lo'} como {copy}" in text
+        assert "Ada Martín" in text
+        assert "example.invalid" in text
+        assert "Ejemplo Software S.L." in text

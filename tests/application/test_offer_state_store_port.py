@@ -8,11 +8,20 @@ from typing import get_type_hints
 from job_helper.application.offer_state_store import OfferStateStore
 from job_helper.domain.offer_state import OfferState
 
-_PUBLIC_METHODS = {"load_known_ids", "mark_state", "mark_rejected", "mark_applied"}
+_PUBLIC_METHODS = {
+    "load_known_ids",
+    "load_pending_ids",
+    "mark_state",
+    "mark_rejected",
+    "mark_applied",
+}
 
 
 class _CompleteStore:
     def load_known_ids(self) -> frozenset[str]:
+        return frozenset()
+
+    def load_pending_ids(self) -> frozenset[str]:
         return frozenset()
 
     def mark_state(self, linkedin_id: str, state: OfferState) -> None:
@@ -29,6 +38,9 @@ class _WithoutShortcuts:
     def load_known_ids(self) -> frozenset[str]:
         return frozenset()
 
+    def load_pending_ids(self) -> frozenset[str]:
+        return frozenset()
+
     def mark_state(self, linkedin_id: str, state: OfferState) -> None:
         return None
 
@@ -41,7 +53,7 @@ def _public_methods() -> set[str]:
     }
 
 
-def test_port_declares_three_state_writes_and_two_shortcuts() -> None:
+def test_port_declares_two_reads_one_state_write_and_two_shortcuts() -> None:
     assert _public_methods() == _PUBLIC_METHODS
 
     hints = get_type_hints(OfferStateStore.mark_state)
@@ -58,6 +70,7 @@ def test_port_has_no_read_method_for_state_or_date() -> None:
     assert _public_methods().isdisjoint({"get_state", "state_of", "marked_at"})
     assert _public_methods() - _PUBLIC_METHODS == set()
     assert "load_known_ids" in _public_methods()
+    assert "load_pending_ids" in _public_methods()
 
 
 def test_complete_double_satisfies_the_port() -> None:

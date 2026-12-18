@@ -48,6 +48,38 @@ REASONS: dict[str, ReasonSpec] = {
         kind=Kind.VALIDATION,
         message="La antigüedad de la publicación no es un valor válido.",
     ),
+    "unknown_experience_level": ReasonSpec(
+        kind=Kind.VALIDATION,
+        message="El nivel de experiencia no es una casilla del filtro de LinkedIn.",
+    ),
+    "invalid_decision": ReasonSpec(
+        kind=Kind.VALIDATION,
+        message="La decisión debe ser rechazado, aplicado o pendiente.",
+    ),
+    "invalid_offer_id": ReasonSpec(
+        kind=Kind.VALIDATION,
+        message="El id de la oferta debe ser el número de LinkedIn, solo cifras.",
+    ),
+    "snapshot_not_found": ReasonSpec(
+        kind=Kind.NOT_FOUND,
+        message=(
+            "No hay snapshot de esa oferta en data/offer-snapshots/. "
+            "Lista las ofertas antes (paso 3) y usa un id de la shortlist."
+        ),
+    ),
+    "empty_generation": ReasonSpec(
+        kind=Kind.VALIDATION,
+        message="El modelo local no devolvió texto. Vuelve a intentarlo.",
+    ),
+    "invented_contact": ReasonSpec(
+        kind=Kind.VALIDATION,
+        message=(
+            "El modelo escribió un email o un teléfono que no está en tu perfil, "
+            "en la plantilla ni en la oferta, así que el documento no se guarda. "
+            "Escribe tus datos reales en cover-letter.md y cv.md y vuelve a "
+            "intentarlo."
+        ),
+    ),
 }
 
 

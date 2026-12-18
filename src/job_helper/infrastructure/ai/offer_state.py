@@ -20,7 +20,7 @@ def _utc_now() -> datetime:
 
 
 class SqliteOfferStateStore:
-    """Satisface el puerto `OfferStateStore` de forma estructural.
+    """Satisface `OfferStateStore` y `OfferStateReader` de forma estructural.
 
     El estado vive en `data/offer-state.sqlite`. Cada escritura guarda el
     estado y la fecha de marcado en ISO 8601 UTC, generada por el adaptador
@@ -46,13 +46,30 @@ class SqliteOfferStateStore:
 
     def load_known_ids(self) -> frozenset[str]:
         """Devuelve los IDs de LinkedIn de todos los estados guardados."""
-        known: set[str] = set()
+        return frozenset(self._load(None))
+
+    def load_pending_ids(self) -> frozenset[str]:
+        """Devuelve los IDs de LinkedIn de las ofertas en `pendiente`."""
+        return frozenset(self._load({"state": OfferState.PENDIENTE.value}))
+
+    def load_states(self) -> dict[str, OfferState]:
+        """Devuelve el estado guardado de cada ID de LinkedIn."""
+        return {key: OfferState(state) for key, state in self._load(None).items()}
+
+    def _load(self, value_filter: dict[str, str] | None) -> dict[str, str]:
+        """Recorre todas las páginas del store, con o sin filtro por estado."""
+        known: dict[str, str] = {}
         offset = 0
         while True:
-            page = self._store.search(_NAMESPACE, limit=_PAGE_SIZE, offset=offset)
-            known.update(item.key for item in page)
+            page = self._store.search(
+                _NAMESPACE,
+                filter=value_filter,
+                limit=_PAGE_SIZE,
+                offset=offset,
+            )
+            known.update((item.key, item.value["state"]) for item in page)
             if len(page) < _PAGE_SIZE:
-                return frozenset(known)
+                return known
             offset += _PAGE_SIZE
 
     def mark_state(self, linkedin_id: str, state: OfferState) -> None:

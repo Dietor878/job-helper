@@ -278,3 +278,45 @@ def test_close_is_idempotent(tmp_path: Path) -> None:
     store = _open(tmp_path / "offer-state.sqlite")
     store.close()
     store.close()
+
+
+def test_pending_ids_only_return_pendiente(tmp_path: Path) -> None:
+    store = _open(tmp_path / "offer-state.sqlite")
+    try:
+        store.mark_state("1", OfferState.VISTO)
+        store.mark_state("2", OfferState.PENDIENTE)
+        store.mark_state("3", OfferState.RECHAZADO)
+        store.mark_state("4", OfferState.PENDIENTE)
+        store.mark_state("5", OfferState.APLICADO)
+
+        assert store.load_pending_ids() == frozenset({"2", "4"})
+        assert store.load_known_ids() == frozenset({"1", "2", "3", "4", "5"})
+    finally:
+        store.close()
+
+
+def test_pending_that_becomes_visto_leaves_the_pending_ids(tmp_path: Path) -> None:
+    store = _open(tmp_path / "offer-state.sqlite")
+    try:
+        store.mark_state("2", OfferState.PENDIENTE)
+        store.mark_state("2", OfferState.VISTO)
+
+        assert store.load_pending_ids() == frozenset()
+        assert "2" in store.load_known_ids()
+    finally:
+        store.close()
+
+
+def test_pending_ids_cover_every_page(tmp_path: Path) -> None:
+    store = _open(tmp_path / "offer-state.sqlite")
+    try:
+        for number in range(230):
+            state = OfferState.PENDIENTE if number % 2 else OfferState.VISTO
+            store.mark_state(str(number), state)
+
+        pending = store.load_pending_ids()
+
+        assert len(pending) == 115
+        assert all(int(linkedin_id) % 2 for linkedin_id in pending)
+    finally:
+        store.close()

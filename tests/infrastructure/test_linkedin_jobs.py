@@ -24,6 +24,7 @@ from collections.abc import Callable, Iterable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote_plus
 
 import pytest
 
@@ -242,8 +243,14 @@ def _step(
     *,
     location: str | None = None,
     posted_within: str = "",
+    experience_levels: tuple[str, ...] = (),
 ) -> SearchSteps:
-    return SearchSteps(query=query, location=location, posted_within=posted_within)
+    return SearchSteps(
+        query=query,
+        location=location,
+        posted_within=posted_within,
+        experience_levels=experience_levels,
+    )
 
 
 _STEP = _step()
@@ -279,6 +286,8 @@ class LocatorDouble:
 
     def fill(self, value: str, **_: Any) -> None:
         self._act("fill", value)
+        if _QUERY_BOX_MARK in self._selector:
+            self._page.typed_query = value
 
     def press(self, key: str, **_: Any) -> None:
         self._act("press", key)
@@ -304,6 +313,10 @@ class LocatorDouble:
     def count(self) -> int:
         self._act("count")
         return 1
+
+    def is_visible(self, **_: Any) -> bool:
+        """Como en Playwright: consulta sin esperar y sin lanzar."""
+        return True
 
     def inner_text(self, **_: Any) -> str:
         self._act("inner_text")
@@ -363,6 +376,7 @@ class PageDouble:
         self.counter_reads = list(counter_reads)
         self.option_href = option_href
         self.updating_forever = updating_forever
+        self.typed_query = ""
 
     def goto(self, url: str, *, wait_until: str | None = None, **_: Any) -> None:
         self.goto_calls.append((url, wait_until))
@@ -374,9 +388,14 @@ class PageDouble:
         self.wait_for_load_state_calls.append(state)
         self.events.append(("wait_for_load_state", state))
 
-    def wait_for_url(self, url: str, **_: Any) -> None:
+    def wait_for_url(self, url: str | Callable[[str], bool], **_: Any) -> None:
         self.ui_calls.append(("wait_for_url", url))
         self.events.append(("ui", "wait_for_url", url))
+        if callable(url):
+            # LinkedIn pone la consulta en `keywords`; el doble lo comprueba.
+            landed = f"{_RESULTS_URL}?keywords={quote_plus(self.typed_query)}"
+            if not url(landed):
+                raise TimeoutError("la consulta no se aplicó")
         self.url = _RESULTS_URL
 
     def locator(self, selector: str, **_: Any) -> LocatorDouble:
@@ -1425,6 +1444,55 @@ def test_open_offer_enriches_card_from_detail_fixture() -> None:
     assert "Ingeniero/a de datos" not in offer.description
 
 
+_COMPANY_HEADING_MARK = 'h2:text-is("Acerca de la empresa")'
+
+
+def test_open_offer_espera_la_seccion_de_la_empresa_antes_de_leer() -> None:
+    """Leer antes mete el pie de página en la descripción y pierde el tamaño."""
+    card = _card("4100000041", title="Frontend Developer", company="Fábrica")
+    events: list[Event] = []
+    page = PageDouble(
+        url=_SEARCH_URL,
+        events=events,
+        contents={card.url: _fixture("linkedin_job_detail.html")},
+    )
+
+    _search(page, sleeper=FakeSleeper()).open_offer(card, brake=BrakeDouble())
+
+    waits = [
+        index
+        for index, event in enumerate(events)
+        if event[:2] == ("ui", "wait_for") and _COMPANY_HEADING_MARK in event[2]
+    ]
+    reads = [index for index, event in enumerate(events) if event[0] == "content"]
+    assert len(waits) == 1
+    assert waits[0] < reads[0]
+
+
+class _NoCompanyLocator(LocatorDouble):
+    def wait_for(self, state: str | None = None, **kwargs: Any) -> None:
+        if _COMPANY_HEADING_MARK in self._selector:
+            raise TimeoutError("sin sección de empresa")
+        super().wait_for(state, **kwargs)
+
+
+class _NoCompanyPage(PageDouble):
+    def locator(self, selector: str, **_: Any) -> LocatorDouble:
+        return _NoCompanyLocator(self, selector)
+
+
+def test_open_offer_sin_seccion_de_empresa_lee_lo_que_haya() -> None:
+    card = _card("4100000042", title="Ingeniero/a de datos", company="Fábrica")
+    page = _NoCompanyPage(
+        url=_SEARCH_URL, contents={card.url: _fixture("linkedin_job_detail.html")}
+    )
+
+    offer = _search(page, sleeper=FakeSleeper()).open_offer(card, brake=BrakeDouble())
+
+    assert page.content_calls == 1
+    assert offer.description == _DETAIL_DESCRIPTION
+
+
 def test_open_offer_without_team_block_leaves_hiring_contact_none() -> None:
     card = _card(
         "4100000002", title="Analista de datos", company="Productos Inventados S.A."
@@ -2185,6 +2253,155 @@ def test_escenario_2_ubicacion_con_geo_id_distinto_es_error_de_validacion() -> N
     assert not any("geoId=" in click for click in _clicks(page))
 
 
+class _LateBoxLocator(LocatorDouble):
+    """La caja de ubicación no se abre en los primeros `box_failures` clics."""
+
+    def wait_for(self, state: str | None = None, **kwargs: Any) -> None:
+        page = self._page
+        assert isinstance(page, _LateBoxPage)
+        if (
+            _LOCATION_BOX_MARK in self._selector
+            and state == "visible"
+            and page.box_failures > 0
+        ):
+            page.box_failures -= 1
+            self._act("wait_for", state)
+            raise TimeoutError("la caja de ubicación no se abrió")
+        super().wait_for(state, **kwargs)
+
+    def is_visible(self, **_: Any) -> bool:
+        return False
+
+
+class _LateBoxPage(PageDouble):
+    def __init__(self, *, box_failures: int, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.box_failures = box_failures
+
+    def locator(self, selector: str, **_: Any) -> LocatorDouble:
+        return _LateBoxLocator(self, selector)
+
+
+def _trigger_clicks(page: PageDouble) -> int:
+    return sum(_LOCATION_TRIGGER_MARK in click for click in _clicks(page))
+
+
+def test_si_la_caja_de_ubicacion_no_se_abre_se_vuelve_a_pulsar() -> None:
+    """LinkedIn pinta el botón antes de que responda: el segundo clic la abre."""
+    page = _LateBoxPage(
+        box_failures=1, content=_cards_html((("4100000001", "Analista", "Datos"),))
+    )
+    sleeper = FakeSleeper()
+
+    _search(page, sleeper=sleeper).collect_cards(
+        _step("backend", location="España"), brake=BrakeDouble()
+    )
+
+    assert _trigger_clicks(page) == 2
+    assert _filled(page, _LOCATION_BOX_MARK) == ["España"]
+    assert any("geoId=" in click for click in _clicks(page))
+
+
+def test_si_la_caja_de_ubicacion_nunca_se_abre_es_error_tecnico() -> None:
+    page = _LateBoxPage(box_failures=99, content=_many_cards_html(3))
+
+    with pytest.raises(LinkedInSearchError):
+        _search(page, sleeper=FakeSleeper()).collect_cards(
+            _step("backend", location="España"), brake=BrakeDouble()
+        )
+
+    assert _trigger_clicks(page) == 3
+    assert _filled(page, _LOCATION_BOX_MARK) == []
+    assert not any("geoId=" in click for click in _clicks(page))
+
+
+class _DetachedTriggerLocator(LocatorDouble):
+    """El primer clic en el botón de ubicación agota su espera: LinkedIn lo repinta."""
+
+    def click(self, **kwargs: Any) -> None:
+        page = self._page
+        assert isinstance(page, _DetachedTriggerPage)
+        if _LOCATION_TRIGGER_MARK in self._selector and page.click_failures > 0:
+            page.click_failures -= 1
+            self._act("click")
+            raise TimeoutError("element was detached from the DOM")
+        super().click(**kwargs)
+
+    def is_visible(self, **_: Any) -> bool:
+        # Tras un clic fallido la caja no se ha abierto.
+        return False
+
+
+class _DetachedTriggerPage(PageDouble):
+    def __init__(self, *, click_failures: int, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.click_failures = click_failures
+
+    def locator(self, selector: str, **_: Any) -> LocatorDouble:
+        return _DetachedTriggerLocator(self, selector)
+
+
+def test_si_el_clic_en_ubicacion_agota_su_espera_se_reintenta() -> None:
+    page = _DetachedTriggerPage(
+        click_failures=1, content=_cards_html((("4100000001", "Analista", "Datos"),))
+    )
+
+    _search(page, sleeper=FakeSleeper()).collect_cards(
+        _step("backend", location="España"), brake=BrakeDouble()
+    )
+
+    assert _trigger_clicks(page) == 2
+    assert _filled(page, _LOCATION_BOX_MARK) == ["España"]
+
+
+class _SlowQueryPage(PageDouble):
+    """LinkedIn deja en la URL otra búsqueda hasta que Enter llega bien."""
+
+    def __init__(self, *, landings: list[str], **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self._landings = landings
+
+    def wait_for_url(self, url: Any, **_: Any) -> None:
+        self.ui_calls.append(("wait_for_url", url))
+        self.events.append(("ui", "wait_for_url", url))
+        landed = self._landings.pop(0) if self._landings else self.url
+        self.url = landed
+        if not url(landed):
+            raise TimeoutError("la consulta no se aplicó")
+
+
+def test_si_enter_no_aplica_la_consulta_se_vuelve_a_pulsar() -> None:
+    """La página base ya trae `keywords=jobs`: estar en resultados no basta."""
+    page = _SlowQueryPage(
+        landings=[
+            f"{_RESULTS_URL}?keywords=jobs",
+            f"{_RESULTS_URL}?keywords=desarrollador+frontend&origin=JOB_SEARCH",
+        ],
+        content=_cards_html((("4100000001", "Analista", "Datos"),)),
+    )
+
+    _search(page, sleeper=FakeSleeper()).collect_cards(
+        _step("desarrollador frontend"), brake=BrakeDouble()
+    )
+
+    assert _pressed(page) == ["Enter", "Enter"]
+
+
+def test_si_la_consulta_nunca_se_aplica_es_error_tecnico() -> None:
+    page = _SlowQueryPage(
+        landings=[f"{_RESULTS_URL}?keywords=jobs"] * 3,
+        content=_many_cards_html(3),
+    )
+
+    with pytest.raises(LinkedInSearchError):
+        _search(page, sleeper=FakeSleeper()).collect_cards(
+            _step("desarrollador frontend"), brake=BrakeDouble()
+        )
+
+    assert _pressed(page) == ["Enter", "Enter", "Enter"]
+    assert _clicks(page) == []
+
+
 def test_ubicacion_fuera_del_mapa_es_error_de_validacion_en_el_adaptador() -> None:
     page = PageDouble(content=_many_cards_html(3))
 
@@ -2243,6 +2460,114 @@ def test_cb05_posted_within_vacio_no_aplica_fecha_ni_ubicacion() -> None:
     assert _filled(page, _LOCATION_BOX_MARK) == []
 
 
+def test_fecha_y_niveles_se_aplican_en_un_solo_paso_por_todos_los_filtros() -> None:
+    page = PageDouble(content=_cards_html((("4100000001", "Analista", "Datos"),)))
+
+    _search(page, sleeper=FakeSleeper()).collect_cards(
+        _step(
+            "backend",
+            posted_within="r604800",
+            experience_levels=("Nivel básico", "Administrador"),
+        ),
+        brake=BrakeDouble(),
+    )
+
+    clicks = _clicks(page)
+    # Orden: «Todos los filtros», fecha, casillas en el orden de los criterios
+    # y «Mostrar resultados» en el aside.
+    assert len(clicks) == 5
+    assert _ALL_FILTERS_SELECTOR in clicks[0]
+    assert 'input[type=radio][aria-label="Última semana"]' in clicks[1]
+    assert 'input[type=checkbox][aria-label="Nivel básico"]' in clicks[2]
+    assert 'input[type=checkbox][aria-label="Administrador"]' in clicks[3]
+    assert "aside" in clicks[4] and "Mostrar resultados" in clicks[4]
+    _assert_no_built_params(page)
+
+
+def test_niveles_sin_fecha_abren_todos_los_filtros_y_no_marcan_radio() -> None:
+    page = PageDouble(content=_cards_html((("4100000001", "Analista", "Datos"),)))
+
+    _search(page, sleeper=FakeSleeper()).collect_cards(
+        _step("backend", experience_levels=("Nivel básico",)),
+        brake=BrakeDouble(),
+    )
+
+    clicks = _clicks(page)
+    assert len(clicks) == 3
+    assert _ALL_FILTERS_SELECTOR in clicks[0]
+    assert 'input[type=checkbox][aria-label="Nivel básico"]' in clicks[1]
+    assert "aside" in clicks[2] and "Mostrar resultados" in clicks[2]
+    assert not any("type=radio" in click for click in clicks)
+
+
+class _NoCheckboxLocator(LocatorDouble):
+    def count(self) -> int:
+        self._act("count")
+        return 0
+
+
+class _PanelWithoutLevelPage(PageDouble):
+    """El panel no pinta la casilla de `level`: LinkedIn no tiene resultados."""
+
+    def __init__(self, *, level: str, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self._level_mark = f'aria-label="{level}"'
+
+    def locator(self, selector: str, **_: Any) -> LocatorDouble:
+        if self._level_mark in selector:
+            return _NoCheckboxLocator(self, selector)
+        return LocatorDouble(self, selector)
+
+
+def test_nivel_sin_casilla_en_el_panel_se_salta_y_la_busqueda_sigue() -> None:
+    page = _PanelWithoutLevelPage(
+        level="Administrador",
+        content=_cards_html((("4100000001", "Analista", "Datos"),)),
+    )
+
+    cards = _search(page, sleeper=FakeSleeper()).collect_cards(
+        _step("backend", experience_levels=("Administrador", "Nivel básico")),
+        brake=BrakeDouble(),
+    )
+
+    clicks = _clicks(page)
+    assert len(clicks) == 3
+    assert 'input[type=checkbox][aria-label="Nivel básico"]' in clicks[1]
+    assert not any('aria-label="Administrador"' in click for click in clicks)
+    assert "aside" in clicks[2] and "Mostrar resultados" in clicks[2]
+    assert len(cards) == 1
+
+
+def test_el_panel_espera_a_mostrar_resultados_antes_de_buscar_casillas() -> None:
+    page = PageDouble(content=_cards_html((("4100000001", "Analista", "Datos"),)))
+
+    _search(page, sleeper=FakeSleeper()).collect_cards(
+        _step("backend", experience_levels=("Nivel básico",)),
+        brake=BrakeDouble(),
+    )
+
+    actions = _actions(page)
+    waited = actions.index(
+        next(a for a in actions if a[0] == "wait_for" and "Mostrar resultados" in a[1])
+    )
+    counted = actions.index(
+        next(a for a in actions if a[0] == "count" and "Nivel básico" in a[1])
+    )
+    assert waited < counted
+
+
+def test_nivel_desconocido_falla_antes_de_abrir_los_filtros() -> None:
+    page = PageDouble(content=_cards_html((("4100000001", "Analista", "Datos"),)))
+
+    with pytest.raises(DomainError) as exc_info:
+        _search(page, sleeper=FakeSleeper()).collect_cards(
+            _step("backend", experience_levels=("Junior",)), brake=BrakeDouble()
+        )
+
+    assert exc_info.value.code == "search.experience_levels.unknown_experience_level"
+    assert not any(_ALL_FILTERS_SELECTOR in click for click in _clicks(page))
+
+
 @pytest.mark.parametrize(
     ("missing", "step"),
     [
@@ -2272,6 +2597,9 @@ def test_cb04_ancla_ausente_es_error_tecnico_sin_detalles(
 class MissingAnchorLocator(LocatorDouble):
     def _act(self, action: str, *args: Any) -> None:
         raise TimeoutError("ancla ausente")
+
+    def is_visible(self, **_: Any) -> bool:
+        return False
 
 
 class MissingAnchorPage(PageDouble):

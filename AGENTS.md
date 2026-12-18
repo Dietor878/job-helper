@@ -6,9 +6,11 @@ Objetivo, alcance y principios: [docs/CONSTITUTION.md](docs/CONSTITUTION.md).
 
 ## Documentos
 
-- [README.md](README.md): qué es, requisitos, comandos y uso local.
+- [README.md](README.md): qué es, requisitos, arranque, fallos frecuentes y datos locales.
+- [docs/USAGE.md](docs/USAGE.md): uso diario, puntuación, carta y CV, freno de riesgo y scripts.
 - [docs/CONSTITUTION.md](docs/CONSTITUTION.md): objetivo, alcance, principios y datos personales.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): capas, módulos, fronteras, errores y verificación.
+- [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md): reglas, flujo y comprobaciones para contribuir.
 - [docs/ai-act.md](docs/ai-act.md): clasificación orientativa del AI Act.
 - [docs/dpia.md](docs/dpia.md): evaluación de impacto en protección de datos.
 - [docs/security.md](docs/security.md): modelo de amenazas.

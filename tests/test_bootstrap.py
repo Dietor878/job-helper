@@ -20,6 +20,7 @@ import pytest
 
 import job_helper.bootstrap as bootstrap_package
 from job_helper.application.build_daily_shortlist import BuildDailyShortlistCommand
+from job_helper.application.purge_old_offers import PurgeOldOffersCommand
 from job_helper.bootstrap import build_daily_shortlist_service
 from job_helper.bootstrap import daily_shortlist as bootstrap_module
 from job_helper.bootstrap import purge_old_offers as purge_module
@@ -27,6 +28,7 @@ from job_helper.infrastructure.ai.semantic_memory import (
     MEM0_HISTORY_FILE,
     AiSettings,
     Mem0SemanticMemory,
+    NoSemanticMemory,
 )
 from job_helper.infrastructure.storage.profile import ProfileLoadError
 
@@ -272,6 +274,51 @@ def purge_mem0_calls(
     return calls
 
 
+def test_sin_opencode_la_shortlist_no_construye_mem0(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mem0_calls: list[tuple[tuple[Any, ...], dict[str, Any]]],
+    no_network: None,
+) -> None:
+    """Con `ai=None` no se construye Mem0: la memoria queda desactivada."""
+    captured: dict[str, Any] = {}
+    original = bootstrap_module.build_daily_shortlist
+
+    def spy(**kwargs: Any) -> Any:
+        captured.update(kwargs)
+        return original(**kwargs)
+
+    monkeypatch.setattr(bootstrap_module, "build_daily_shortlist", spy)
+
+    service = build_daily_shortlist_service(
+        page=FakePage(),
+        profile_path=tmp_path / "profile.md",
+        criteria_path=tmp_path / "criteria.yaml",
+        data_dir=tmp_path / "data",
+        ai=None,
+    )
+
+    assert callable(service)
+    assert mem0_calls == []
+    assert isinstance(captured["memory"], NoSemanticMemory)
+
+
+def test_sin_opencode_el_borrado_no_construye_mem0(
+    tmp_path: Path,
+    purge_mem0_calls: list[tuple[tuple[Any, ...], dict[str, Any]]],
+    no_network: None,
+) -> None:
+    """Con `ai=None` el borrado no toca Mem0 y no suprime nada."""
+    purge = bootstrap_package.build_purge_old_offers_service(
+        data_dir=tmp_path / "data", ai=None
+    )
+
+    result = purge(PurgeOldOffersCommand())
+
+    assert purge_mem0_calls == []
+    assert result.removed == 0
+
+
 def test_bootstrap_exporta_build_purge_old_offers_service() -> None:
     """Escenario 10: la función pública está en la lista de exportaciones."""
     assert "build_purge_old_offers_service" in bootstrap_package.__all__
@@ -339,3 +386,37 @@ def test_borrado_pasa_el_historial_bajo_data_dir(
     bootstrap_package.build_purge_old_offers_service(data_dir=data_dir, ai=_ai())
 
     assert captured["history_db_path"] == data_dir / MEM0_HISTORY_FILE
+
+
+def test_snapshots_van_bajo_data_dir(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mem0_calls: list[tuple[tuple[Any, ...], dict[str, Any]]],
+    no_network: None,
+) -> None:
+    """Los snapshots de la shortlist viven en `data_dir/offer-snapshots`."""
+    paths: list[Path] = []
+
+    class CaptureSnapshots:
+        def __init__(self, directory: Path) -> None:
+            paths.append(directory)
+
+    monkeypatch.setattr(bootstrap_module, "JsonOfferSnapshotStore", CaptureSnapshots)
+
+    _build(tmp_path, FakePage())
+
+    assert paths == [(tmp_path / "data").resolve() / "offer-snapshots"]
+
+
+def test_bootstrap_exporta_las_entradas_del_notebook() -> None:
+    for name in (
+        "check_local_files",
+        "first_login",
+        "list_daily_shortlist",
+        "mark_offer",
+        "generate_cover_letter",
+        "generate_personalized_cv",
+        "DailyShortlistError",
+    ):
+        assert name in bootstrap_package.__all__
+        assert callable(getattr(bootstrap_package, name))

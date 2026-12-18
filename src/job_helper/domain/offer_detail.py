@@ -22,8 +22,16 @@ from job_helper.domain.job_offer import CompanyTrustSignal
 from job_helper.domain.model import DomainModel
 from job_helper.domain.text_match import contains_term, normalize
 
-_DESCRIPTION_HEADING: Final = normalize("Descripción")
-_HIRING_TEAM_HEADING: Final = normalize("Conoce al equipo de contratación")
+# LinkedIn ha llamado a la descripción «Descripción» y ahora «Acerca del empleo»;
+# con la interfaz en inglés es «About the job». Valen todos.
+_DESCRIPTION_HEADINGS: Final = frozenset(
+    normalize(heading)
+    for heading in ("Descripción", "Acerca del empleo", "About the job")
+)
+_HIRING_TEAM_HEADINGS: Final = frozenset(
+    normalize(heading)
+    for heading in ("Conoce al equipo de contratación", "Meet the hiring team")
+)
 
 _WHITESPACE_RE: Final = re.compile(r"\s+")
 
@@ -41,6 +49,10 @@ _AGENCY_TERMS: Final = ("agencia de selección", "consultora")
 _REPOST_TERMS: Final = ("republicada", "reposted")
 
 _HEADING_TAGS: Final = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
+# Panel lateral y pie de página: cierran la sección en curso. Si LinkedIn aún no
+# ha pintado el encabezado siguiente, la descripción no se traga el pie (con su
+# selector de idiomas «Deutsch (alemán)…»).
+_SECTION_BOUNDARY_TAGS: Final = frozenset({"aside", "footer"})
 _HIDDEN_TAGS: Final = frozenset({"script", "style", "noscript"})
 _VOID_TAGS: Final = frozenset(
     {
@@ -133,9 +145,11 @@ def extract_offer_detail(html: str) -> OfferDetail:
     """Saca del HTML de detalle la descripción y el contacto de contratación.
 
     Regla pura: recibe el texto HTML, devuelve `OfferDetail`. La descripción es
-    el texto visible entre el encabezado «Descripción» y el siguiente
-    encabezado de sección; el contacto, el texto visible entre el encabezado
-    «Conoce al equipo de contratación» y el siguiente. Encabezado y textos se
+    el texto visible entre el encabezado «Descripción» («Acerca del empleo» o
+    «About the job» en la página actual) y el siguiente encabezado de sección;
+    el contacto, el texto visible entre el encabezado «Conoce al equipo de
+    contratación» («Meet the hiring team») y el siguiente. Un `aside` o un
+    `footer` también cierran la sección. Encabezado y textos se
     comparan normalizados (`normalize`). Sin encabezado, o sin texto visible
     antes del siguiente encabezado, el campo sale `None`. Solo biblioteca
     estándar y `job_helper.domain`.
@@ -147,8 +161,8 @@ def extract_offer_detail(html: str) -> OfferDetail:
     units = _collect_units(builder.root)
     signals, size = _trust_signals_and_size(_outside_text(units))
     return OfferDetail(
-        description=_section_text(units, _DESCRIPTION_HEADING),
-        hiring_contact=_section_text(units, _HIRING_TEAM_HEADING),
+        description=_section_text(units, _DESCRIPTION_HEADINGS),
+        hiring_contact=_section_text(units, _HIRING_TEAM_HEADINGS),
         company_trust_signals=signals,
         company_size=size,
     )
@@ -288,6 +302,9 @@ def _walk_units(node: _Node | _Text, sink: _UnitSink, in_heading: bool) -> None:
     is_block = node.tag in _BLOCK_TAGS
     if is_block:
         sink.break_line()
+    if node.tag in _SECTION_BOUNDARY_TAGS:
+        sink.break_line()
+        sink.units.append(_Unit(text="", is_heading=True))
     for child in node.children:
         _walk_units(child, sink, heading)
     if is_block:
@@ -306,9 +323,16 @@ def _outside_text(units: list[_Unit]) -> str:
     skipping = False
     kept: list[str] = []
     for unit in units:
+        if not unit.text:
+            # Límite de `aside`/`footer`: cierra la sección sin aportar texto.
+            skipping = False
+            continue
         if unit.is_heading:
             normalized = normalize(unit.text)
-            skipping = normalized in (_DESCRIPTION_HEADING, _HIRING_TEAM_HEADING)
+            skipping = (
+                normalized in _DESCRIPTION_HEADINGS
+                or normalized in _HIRING_TEAM_HEADINGS
+            )
             if skipping:
                 continue
         elif skipping:
@@ -355,12 +379,12 @@ def _to_int(value: str) -> int:
     return int(re.sub(r"[.,]", "", value))
 
 
-def _section_text(units: list[_Unit], heading: str) -> str | None:
+def _section_text(units: list[_Unit], headings: frozenset[str]) -> str | None:
     start = next(
         (
             index
             for index, unit in enumerate(units)
-            if unit.is_heading and normalize(unit.text) == heading
+            if unit.is_heading and normalize(unit.text) in headings
         ),
         None,
     )

@@ -19,6 +19,19 @@ dependencies = [
 [tool.ruff]
 target-version = "py313"
 src = ["src", "tests"]
+# Herramientas instaladas, no código del proyecto. Ruff solo lee .gitignore dentro de
+# un repositorio git; sin esta lista, fuera de él analizaría código de terceros.
+extend-exclude = [
+    ".agents",
+    ".apm-local",
+    ".claude",
+    ".codex",
+    ".cursor",
+    ".docs-rag",
+    ".langfuse",
+    ".opencode",
+    "apm_modules",
+]
 
 [tool.ruff.lint]
 select = ["E", "F", "I"]

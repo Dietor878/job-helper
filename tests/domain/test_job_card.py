@@ -2,7 +2,8 @@
 
 Escenarios 9-14 y casos CB-01..CB-11, CB-24, CB-25, CB-27. HTML guardado como
 fixture bajo `tests/fixtures/`, sin red ni LinkedIn real. Dominio puro; sin
-Playwright. `JobOffer` sin cambios; `modality=unknown`; URL canónica.
+Playwright. `JobOffer` sin cambios; `modality` del paréntesis de la ubicación o
+`unknown`; URL canónica. Al final, el formato actual de LinkedIn (`componentkey`).
 """
 
 from __future__ import annotations
@@ -456,3 +457,166 @@ def test_no_personal_data_or_extra_fields_collected() -> None:
         assert offer.seniority is None
         assert offer.contract_type is None
         assert offer.sector is None
+
+
+# Página nueva de LinkedIn: la lista no tiene enlaces `/jobs/view/<id>`; cada
+# tarjeta es un bloque con `componentkey="job-card-component-ref-<id>"`.
+
+
+def _new_card(
+    linkedin_id: str,
+    *,
+    accessible_title: str,
+    visual_title: str,
+    company: str = "Embat",
+    location: str = "Madrid (Híbrido)",
+) -> str:
+    key = f'componentkey="job-card-component-ref-{linkedin_id}"'
+    return (
+        f'<div role="button" tabindex="0" {key}><div {key}><div>'
+        '<figure aria-hidden="true"><img alt=""></figure>'
+        f"<div><p><span>{accessible_title}</span>"
+        f'<span aria-hidden="true">{visual_title}</span></p>'
+        f"<div><p>{company}</p></div><p>{location}</p></div>"
+        "<div><p><span>Publicado hace 3 días</span>"
+        '<span aria-hidden="true">hace 3 días</span></p>'
+        "<p> · </p><p>Promocionado</p></div>"
+        "</div></div></div>"
+    )
+
+
+def _new_page(*cards: str, detail_pane: str = "") -> str:
+    return (
+        '<div componentkey="SearchResultsMainContent"><div><div>'
+        + "".join(f"<hr>{card}" for card in cards)
+        + f"</div></div>{detail_pane}</div>"
+    )
+
+
+def test_new_layout_cards_read_from_componentkey() -> None:
+    html = _new_page(
+        _new_card(
+            "4498748173",
+            accessible_title="Backend Engineer",
+            visual_title="Backend Engineer",
+        ),
+        _new_card(
+            "4498714152",
+            accessible_title="Software Engineer",
+            visual_title="Software Engineer",
+            company="Toqio",
+            location="Madrid (Presencial)",
+        ),
+    )
+
+    offers = extract_job_cards(html)
+
+    assert [
+        (o.linkedin_id, o.title, o.company, o.location, o.modality) for o in offers
+    ] == [
+        (
+            "4498748173",
+            "Backend Engineer",
+            "Embat",
+            "Madrid (Híbrido)",
+            Modality.HYBRID,
+        ),
+        (
+            "4498714152",
+            "Software Engineer",
+            "Toqio",
+            "Madrid (Presencial)",
+            Modality.ONSITE,
+        ),
+    ]
+    assert offers[0].url == jobs_view_url("4498748173")
+
+
+def test_new_layout_title_uses_visual_copy_when_accessible_text_is_empty() -> None:
+    html = _new_page(
+        _new_card(
+            "4498715065",
+            accessible_title="",
+            visual_title="Senior Software Engineer",
+            company="Toqio",
+        )
+    )
+
+    (offer,) = extract_job_cards(html)
+
+    assert offer.title == "Senior Software Engineer"
+    assert offer.company == "Toqio"
+    assert offer.location == "Madrid (Híbrido)"
+
+
+@pytest.mark.parametrize("badge", ["(Empleo verificado)", "(Verified job)"])
+def test_new_layout_verified_badge_is_dropped_and_not_taken_as_company(
+    badge: str,
+) -> None:
+    html = _new_page(
+        _new_card(
+            "4498712026",
+            accessible_title=f"Backend Golang Engineer {badge}",
+            visual_title="Backend Golang Engineer",
+            company="Oliver James",
+            location="Madrid",
+        )
+    )
+
+    (offer,) = extract_job_cards(html)
+
+    assert offer.title == "Backend Golang Engineer"
+    assert offer.company == "Oliver James"
+    assert offer.location == "Madrid"
+    assert offer.modality is Modality.UNKNOWN
+
+
+def test_new_layout_detail_pane_link_does_not_duplicate_the_card() -> None:
+    pane = (
+        '<div><div><a href="https://www.linkedin.com/jobs/view/4498748173/">'
+        "Backend Engineer</a><p>Embat</p></div></div>"
+    )
+    html = _new_page(
+        _new_card(
+            "4498748173",
+            accessible_title="Backend Engineer",
+            visual_title="Backend Engineer",
+        ),
+        detail_pane=pane,
+    )
+
+    offers = extract_job_cards(html)
+
+    assert [o.linkedin_id for o in offers] == ["4498748173"]
+    assert offers[0].location == "Madrid (Híbrido)"
+
+
+@pytest.mark.parametrize(
+    ("location", "expected"),
+    [
+        ("Madrid (Híbrido)", Modality.HYBRID),
+        ("Alcobendas (hibrido)", Modality.HYBRID),
+        ("Madrid (Hybrid)", Modality.HYBRID),
+        ("Madrid y alrededores (Presencial)", Modality.ONSITE),
+        ("Madrid (On-site)", Modality.ONSITE),
+        ("España (En remoto)", Modality.REMOTE),
+        ("Spain (Remote)", Modality.REMOTE),
+        ("Madrid", Modality.UNKNOWN),
+        ("Madrid (Comunidad de Madrid)", Modality.UNKNOWN),
+    ],
+)
+def test_modality_comes_from_location_parenthesis(
+    location: str, expected: Modality
+) -> None:
+    html = _new_page(
+        _new_card(
+            "4100000001",
+            accessible_title="Frontend Developer",
+            visual_title="Frontend Developer",
+            location=location,
+        )
+    )
+
+    (offer,) = extract_job_cards(html)
+
+    assert offer.modality is expected

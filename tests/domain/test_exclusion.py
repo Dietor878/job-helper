@@ -94,6 +94,36 @@ def test_description_words_ignore_the_title(
     )
 
 
+def test_experience_years_above_the_maximum_discard(
+    offer: Callable[..., JobOffer],
+    criteria: Callable[..., Criteria],
+    exclusions: Callable[..., Exclusions],
+) -> None:
+    capped = criteria(exclusions=exclusions(max_experience_years=2))
+
+    _assert_discarded(
+        exclude_offer(
+            offer(description="Requisitos: 5 años de experiencia en Python."),
+            capped,
+        ),
+        "experience_years",
+    )
+    _assert_kept(
+        exclude_offer(
+            offer(description="Requisitos: 2 años de experiencia en Python."),
+            capped,
+        )
+    )
+    _assert_kept(exclude_offer(offer(description="APIs HTTP en Python."), capped))
+    _assert_kept(exclude_offer(offer(description=None), capped))
+    _assert_kept(
+        exclude_offer(
+            offer(description="Requisitos: 5 años de experiencia en Python."),
+            criteria(),
+        )
+    )
+
+
 def test_technologies_match_title_and_description(
     offer: Callable[..., JobOffer],
     criteria: Callable[..., Criteria],

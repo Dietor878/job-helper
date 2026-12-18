@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from job_helper.domain.criteria import Criteria
+from job_helper.domain.experience import required_experience_years
 from job_helper.domain.job_offer import JobOffer
 from job_helper.domain.languages import mentions_unaccepted_language
 from job_helper.domain.modality import Modality
@@ -30,6 +31,12 @@ def exclude_offer(offer: JobOffer, criteria: Criteria) -> ExclusionDecision:
     description = offer.description
     if description and _first_term_match(exclusions.description_words, description):
         return ExclusionDecision(discarded=True, rule="description_words")
+
+    max_years = exclusions.max_experience_years
+    if description and max_years is not None:
+        years = required_experience_years(description)
+        if years is not None and years > max_years:
+            return ExclusionDecision(discarded=True, rule="experience_years")
 
     for term in exclusions.technologies:
         if contains_term(offer.title, term):

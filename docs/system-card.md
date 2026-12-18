@@ -1,28 +1,30 @@
 # System card
 
-Fecha: 2026-12-01 · Revisión: 2026-12-04.
+Fecha: 2026-12-01 · Revisión: 2026-12-15.
 
 ## Descripción del sistema
 
-Herramienta local en Python que se conecta por CDP al Chrome que la persona abre con el script `open_chrome`, recoge ofertas de LinkedIn, aplica filtros deterministas y puntúa cada oferta con seis subpuntuaciones, sin modelos. Genera una lista diaria de hasta cinco ofertas y guarda una memoria semántica con Mem0, que usa la API de OpenCode para los embeddings; Mem0 se llama sin inferencia. Se lista desde un notebook de Jupyter local o desde un script que usa la composición de `job_helper.bootstrap`. Se ejecuta en el Mac de la persona; Langfuse y el Qdrant de la memoria corren en local.
+Herramienta local en Python que se conecta por CDP a un Chrome dedicado, que abre el propio listado o la persona con el script `open_chrome`, recoge ofertas de LinkedIn, aplica filtros deterministas y puntúa cada oferta con seis subpuntuaciones, sin modelos. Genera una lista diaria de hasta cinco ofertas y guarda una memoria semántica con Mem0, que usa la API de OpenCode para los embeddings; Mem0 se llama sin inferencia. Se lista desde un notebook de Jupyter local, desde el menú de consola o desde un script que usa la composición de `job_helper.bootstrap`. Desde el notebook, la persona marca su decisión sobre cada oferta y, opcionalmente, genera una carta de presentación y un CV personalizado con un modelo local servido por llama.cpp u Ollama; la persona los revisa y el código no los envía. Se ejecuta en el ordenador de la persona; Langfuse y el Qdrant de la memoria corren en local.
 
-No hay despliegue multiusuario ni servicio remoto: el sistema se ejecuta solo en el Mac de la persona que lo configura (`docs/CONSTITUTION.md`, «Alcance»).
+No hay despliegue multiusuario ni servicio remoto: el sistema se ejecuta solo en el ordenador de la persona que lo configura (`docs/CONSTITUTION.md`, «Alcance»).
 
 ## Uso previsto y fuera de uso
 
-- **Uso previsto:** recoger, filtrar y puntuar ofertas de LinkedIn para una persona, con una lista diaria de hasta cinco. La recolección escribe la consulta en la caja de búsqueda y la ubicación en la caja del filtro de ubicación, y hace clic en los filtros de ubicación y fecha.
+- **Uso previsto:** recoger, filtrar y puntuar ofertas de LinkedIn para una persona, con una lista diaria de hasta cinco. La recolección escribe la consulta en la caja de búsqueda y la ubicación en la caja del filtro de ubicación, y hace clic en los filtros de ubicación, fecha y nivel de experiencia.
 - **Usuarios:** una sola persona, la que configura el proyecto. No hay política de uso compartido: compartir la herramienta o sus datos locales queda fuera del alcance declarado.
 - **Fuera de uso:** automatizar el login, hacer clic en resultados de LinkedIn o escribir en cualquier campo distinto de la caja de búsqueda y la caja de ubicación del filtro, tomar decisiones sobre personas, usar el perfil real de Chrome, usar datos reales con la API de OpenCode antes de verificar el contrato de encargo.
 
 ## Modelos y datos
 
-Modelos: los embeddings de la memoria usan la API de OpenCode y son `text-embedding-3-small`. `OPENCODE_CHAT_MODEL` sigue como variable de configuración, con `opencode-go/hy4-flash` por defecto; la memoria se llama sin inferencia. La puntuación no usa modelos. El modelo local de Ollama que estaba previsto no se integró.
+Modelos: los embeddings de la memoria usan la API de OpenCode y son `text-embedding-3-small`. `OPENCODE_CHAT_MODEL` sigue como variable de configuración, con `opencode-go/hy4-flash` por defecto; la memoria se llama sin inferencia. La puntuación no usa modelos. El modelo local de Ollama que estaba previsto no se integró. La carta y el CV usan el modelo que la persona sirva con `llama-server` u Ollama (`LOCAL_LLM_MODEL`), solo en esta máquina; job-helper no fija ni distribuye ese modelo.
 
 Datos: ofertas públicas de LinkedIn; el perfil local de la persona (`profile.md`, ignorado); el título y la descripción de cada oferta evaluada, que se envían a la API de OpenCode; el ID, la empresa, la URL y el total, como metadatos locales. El detalle de qué se guarda, dónde y durante cuánto tiempo está en el README, sección «Datos locales y borrado», y en `docs/dpia.md`. Langfuse v4.90.0 guarda trazas locales con retención de 30 días. No hay model-card ni data-card: no hay modelo propio ni dataset de entrenamiento.
 
 El contacto de contratación de las ofertas incluye datos personales de terceros; el tratamiento y el aviso están en `docs/dpia.md` y en el README.
 
-Cambiar `OPENCODE_CHAT_MODEL` o el encargado de la API obliga a revisar esta ficha junto con `docs/ai-act.md`, `docs/dpia.md` y `docs/security.md`.
+Los textos generados pueden contener datos inexactos: el prompt pide no inventar y la persona revisa cada documento antes de usarlo.
+
+Cambiar `OPENCODE_CHAT_MODEL`, el encargado de la API o el uso del modelo local obliga a revisar esta ficha junto con `docs/ai-act.md`, `docs/dpia.md` y `docs/security.md`.
 
 ## Evaluación
 

@@ -36,8 +36,23 @@ class ScoredOffer(DomainModel):
     fit: FitScore
 
 
+class PassSummary(DomainModel):
+    """Recuento de una pasada del listado.
+
+    `offers_scored` cuenta las ofertas nuevas que salieron de la búsqueda;
+    `reopened`, las `pendiente` que la pasada volvió a puntuar desde su snapshot.
+    """
+
+    searches: int
+    offers_opened: int
+    offers_scored: int
+    reopened: int
+    fit_threshold: int
+
+
 class Shortlist(DomainModel):
     offers: tuple[ScoredOffer, ...]
+    summary: PassSummary | None = None
 
 
 def select_shortlist(

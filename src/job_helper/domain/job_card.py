@@ -2,11 +2,14 @@
 
 Dominio sin entrada ni salida; solo biblioteca estándar. Una tarjeta es un
 elemento `li`, `article`, `div` o `section` que contiene un enlace
-`/jobs/view/<id>`, no anidado en otra tarjeta; se usa la más interna. Se
-prefiere enlace + texto visible a CSS frágil; se ignora `script`/`style`/
-`noscript`, `aria-hidden`, `hidden`, `display:none` y `type=hidden`. Se
-recogen solo los campos mínimos (`linkedin_id`, `title`, `company`,
-`location`); `modality` es `unknown`. No se importa Playwright.
+`/jobs/view/<id>`, no anidado en otra tarjeta; se usa la más interna. La
+página nueva de LinkedIn no pone enlaces en la lista: cada tarjeta es un
+bloque con `componentkey="job-card-component-ref-<id>"`, y se usa el más
+externo con ese id. Se prefiere enlace + texto visible a CSS frágil; se
+ignora `script`/`style`/`noscript`, `aria-hidden`, `hidden`, `display:none` y
+`type=hidden`. Se recogen solo los campos mínimos (`linkedin_id`, `title`,
+`company`, `location`); `modality` sale del paréntesis final de la ubicación
+(«Madrid (Híbrido)») y, si no lo hay, es `unknown`. No se importa Playwright.
 """
 
 from __future__ import annotations
@@ -19,10 +22,27 @@ from typing import Final
 from job_helper.domain.deduplication import deduplicate_offers
 from job_helper.domain.job_offer import JobOffer
 from job_helper.domain.modality import Modality
+from job_helper.domain.text_match import normalize
 
 LINKEDIN_JOBS_VIEW_URL: Final = "https://www.linkedin.com/jobs/view/"
 
 _VIEW_PATH_RE: Final = re.compile(r"/jobs/view/(?P<id>[^/?#\s]+)")
+_CARD_KEY_RE: Final = re.compile(r"^job-card-component-ref-(?P<id>\d+)$")
+# Modalidad que LinkedIn pone entre paréntesis tras la ubicación de la tarjeta.
+_LOCATION_MODALITY_RE: Final = re.compile(r"\((?P<label>[^()]+)\)\s*$")
+_MODALITY_LABELS: Final = {
+    "hibrido": Modality.HYBRID,
+    "hybrid": Modality.HYBRID,
+    "presencial": Modality.ONSITE,
+    "on-site": Modality.ONSITE,
+    "en remoto": Modality.REMOTE,
+    "remoto": Modality.REMOTE,
+    "remote": Modality.REMOTE,
+}
+# Texto solo para lectores de pantalla que LinkedIn añade al título.
+_TITLE_BADGE_RE: Final = re.compile(
+    r"\s*\((?:Empleo verificado|Verified job)\)\s*$", re.IGNORECASE
+)
 _SCHEME_RE: Final = re.compile(r"^(?P<scheme>[a-zA-Z][a-zA-Z0-9+.\-]*):")
 _ALLOWED_SCHEMES: Final = frozenset({"http", "https"})
 _WHITESPACE_RE: Final = re.compile(r"\s+")
@@ -141,7 +161,8 @@ def extract_job_cards(html: str) -> tuple[JobOffer, ...]:
     enlace `/jobs/view/<id>`, si no hay, primera línea de la tarjeta),
     `company` (primera línea visible fuera de enlace distinta del título; `""`
     si no hay), `location` (siguiente línea visible fuera de enlace distinta de
-    título y empresa; `None` si no hay), `modality=unknown`, URL canónica. Sin
+    título y empresa; `None` si no hay), `modality` según el paréntesis final de
+    la ubicación (`unknown` si no hay), URL canónica. Sin
     id→tarjeta descartada. Texto visible en orden del DOM, espacios colapsados,
     vacíos ignorados. `deduplicate_offers` con `seen_ids` vacío; no muta; página
     sin resultados→`()`. Sin E/S.
@@ -305,6 +326,22 @@ def _view_id_of_anchor(node: _Node) -> str | None:
     return linkedin_id_from_url(node.attrs.get("href"))
 
 
+def _card_key_id(node: _Node) -> str | None:
+    """Id de `componentkey="job-card-component-ref-<id>"`; `None` si no hay."""
+    if node.tag not in _CARD_TAGS:
+        return None
+    match = _CARD_KEY_RE.match((node.attrs.get("componentkey") or "").strip())
+    return match.group("id") if match else None
+
+
+def _modality_from_location(location: str | None) -> Modality:
+    """«Madrid (Híbrido)»→híbrida; sin paréntesis conocido, `unknown`."""
+    match = _LOCATION_MODALITY_RE.search(location or "")
+    if match is None:
+        return Modality.UNKNOWN
+    return _MODALITY_LABELS.get(normalize(match.group("label")), Modality.UNKNOWN)
+
+
 def _nearest_card(node: _Node) -> _Node | None:
     current = node.parent
     while current is not None and current.tag != "#root":
@@ -317,7 +354,16 @@ def _nearest_card(node: _Node) -> _Node | None:
 def _find_cards(root: _Node) -> list[_Node]:
     cards: list[_Node] = []
     seen: set[int] = set()
+    keyed_ids: set[str] = set()
     for node in _walk(root):
+        key_id = _card_key_id(node)
+        if key_id is not None:
+            # El recorrido va de fuera a dentro: el primero es el más externo.
+            if key_id not in keyed_ids:
+                keyed_ids.add(key_id)
+                seen.add(id(node))
+                cards.append(node)
+            continue
         if _view_id_of_anchor(node) is None:
             continue
         card = _nearest_card(node)
@@ -372,22 +418,57 @@ def _collect_lines(card: _Node, view_anchor_id: str) -> list[_Line]:
     return sink.lines
 
 
+def _all_text(node: _Node) -> str:
+    """Todo el texto del nodo, también el `aria-hidden`; sin `script`/`style`."""
+    pieces: list[str] = []
+
+    def gather(current: _Node) -> None:
+        for child in current.children:
+            if isinstance(child, _Text):
+                pieces.append(child.text)
+            elif child.tag not in _HIDDEN_TAGS:
+                gather(child)
+
+    gather(node)
+    return _WHITESPACE_RE.sub(" ", "".join(pieces)).strip()
+
+
+def _keyed_title(card: _Node) -> str:
+    """Título de la tarjeta nueva: el primer `p` de la tarjeta.
+
+    Se usa su texto accesible; si LinkedIn lo deja vacío, la copia visual
+    marcada `aria-hidden`. Sin `p`, cadena vacía.
+    """
+    for node in _walk(card):
+        if node.tag != "p":
+            continue
+        visible = " ".join(line.text for line in _collect_lines(node, ""))
+        return _TITLE_BADGE_RE.sub("", visible or _all_text(node))
+    return ""
+
+
 def _card_to_offer(card: _Node) -> JobOffer | None:
-    view_id = _first_view_id(card)
+    key_id = _card_key_id(card)
+    view_id = key_id or _first_view_id(card)
     if view_id is None:
         return None
     lines = _collect_lines(card, view_id)
 
-    in_view = [line.text for line in lines if line.in_view_anchor]
-    if in_view:
-        title = in_view[0]
-    elif lines:
-        title = lines[0].text
+    if key_id is not None:
+        title = _keyed_title(card)
+        outside = [
+            _TITLE_BADGE_RE.sub("", line.text) for line in lines if not line.in_anchor
+        ]
     else:
-        title = ""
-
-    outside = [line.text for line in lines if not line.in_anchor]
-    candidates = [text for text in outside if text != title]
+        in_view = [line.text for line in lines if line.in_view_anchor]
+        if in_view:
+            title = in_view[0]
+        elif lines:
+            title = lines[0].text
+        else:
+            title = ""
+        outside = [line.text for line in lines if not line.in_anchor]
+    candidates = [text for text in outside if text and text != title]
     company = candidates[0] if candidates else ""
     location = next((text for text in candidates[1:] if text != company), None)
 
@@ -395,7 +476,7 @@ def _card_to_offer(card: _Node) -> JobOffer | None:
         linkedin_id=view_id,
         title=title,
         company=company,
-        modality=Modality.UNKNOWN,
+        modality=_modality_from_location(location),
         url=jobs_view_url(view_id),
         location=location,
     )

@@ -19,6 +19,7 @@ from job_helper.infrastructure.ai.semantic_memory import (
     MEM0_HISTORY_FILE,
     AiSettings,
     Mem0SemanticMemory,
+    NoSemanticMemory,
     build_mem0_memory,
 )
 
@@ -26,17 +27,22 @@ from job_helper.infrastructure.ai.semantic_memory import (
 def build_purge_old_offers_service(
     *,
     data_dir: Path,
-    ai: AiSettings,
+    ai: AiSettings | None,
 ) -> Callable[[PurgeOldOffersCommand], PurgeOldOffersResult]:
     """Devuelve el caso de uso `purge_old_offers` listo para ejecutarse.
 
     `data_dir` se resuelve a ruta absoluta y es la misma raíz que usa la
-    shortlist: la memoria y su historial salen de ahí (RF-03).
+    shortlist: la memoria y su historial salen de ahí (RF-03). Con `ai=None`
+    la memoria está desactivada y no hay nada que borrar.
     """
     root = data_dir.expanduser().resolve()
-    memory = Mem0SemanticMemory(
-        build_mem0_memory(ai, data_dir=root),
-        history_db_path=root / MEM0_HISTORY_FILE,
+    memory = (
+        Mem0SemanticMemory(
+            build_mem0_memory(ai, data_dir=root),
+            history_db_path=root / MEM0_HISTORY_FILE,
+        )
+        if ai is not None
+        else NoSemanticMemory()
     )
     return purge_old_offers(
         memory=memory,

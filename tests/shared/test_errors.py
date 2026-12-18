@@ -38,9 +38,20 @@ def test_catalog_is_shared() -> None:
         "several_locations",
         "geo_mismatch",
         "invalid_posted_within",
+        "unknown_experience_level",
+        "invalid_decision",
+        "invalid_offer_id",
+        "snapshot_not_found",
+        "empty_generation",
+        "invented_contact",
     }
     assert REASONS["weights_sum"].kind == Kind.VALIDATION
-    assert all(spec.kind == Kind.VALIDATION for spec in REASONS.values())
+    assert REASONS["snapshot_not_found"].kind == Kind.NOT_FOUND
+    assert all(
+        spec.kind == Kind.VALIDATION
+        for name, spec in REASONS.items()
+        if name != "snapshot_not_found"
+    )
 
 
 def test_domain_error_factory() -> None:

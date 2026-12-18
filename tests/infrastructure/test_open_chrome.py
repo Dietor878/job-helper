@@ -390,3 +390,53 @@ def test_main_devuelve_uno_si_el_arranque_falla(
 
     assert module.main([]) == 1
     assert "no respondió" in capsys.readouterr().err
+
+
+# --- ensure_chrome: reutiliza el Chrome abierto o abre uno ------------------
+
+
+def test_ensure_chrome_reutiliza_el_chrome_que_ya_responde(tmp_path: Path) -> None:
+    port_file = tmp_path / "data" / "chrome-port"
+    opened: list[dict[str, Any]] = []
+
+    port = module.ensure_chrome(
+        port=DEFAULT_PORT,
+        port_file=port_file,
+        port_ready=lambda _port: True,
+        opener=lambda **kwargs: opened.append(kwargs) or 0,
+    )
+
+    assert port == DEFAULT_PORT
+    assert port_file.read_text(encoding="utf-8") == f"{DEFAULT_PORT}\n"
+    assert opened == []
+
+
+def test_ensure_chrome_abre_chrome_si_no_responde(tmp_path: Path) -> None:
+    port_file = tmp_path / "data" / "chrome-port"
+    opened: list[dict[str, Any]] = []
+
+    def opener(**kwargs: Any) -> int:
+        opened.append(kwargs)
+        return 9333
+
+    port = module.ensure_chrome(
+        port=9333,
+        port_file=port_file,
+        port_ready=lambda _port: False,
+        opener=opener,
+    )
+
+    assert port == 9333
+    assert opened == [{"port": 9333, "port_file": port_file}]
+    assert not port_file.exists()
+
+
+def test_chrome_is_open_pregunta_al_puerto() -> None:
+    asked: list[int] = []
+
+    def ready(port: int) -> bool:
+        asked.append(port)
+        return True
+
+    assert module.chrome_is_open(9444, port_ready=ready) is True
+    assert asked == [9444]

@@ -182,8 +182,15 @@ class FakeOfferSource:
 
 
 class FakeOfferStateStore:
-    def __init__(self, seen: frozenset[str], *, events: list[str]) -> None:
-        self.seen = seen
+    def __init__(
+        self,
+        seen: frozenset[str],
+        *,
+        events: list[str],
+        pending: frozenset[str] = frozenset(),
+    ) -> None:
+        self.seen = seen | pending
+        self.pending = pending
         self.events = events
         self.loads = 0
         self.marks: list[tuple[str, OfferState]] = []
@@ -192,9 +199,27 @@ class FakeOfferStateStore:
         self.loads += 1
         return self.seen
 
+    def load_pending_ids(self) -> frozenset[str]:
+        return self.pending
+
     def mark_state(self, linkedin_id: str, state: OfferState) -> None:
         self.events.append(f"mark:{linkedin_id}")
         self.marks.append((linkedin_id, state))
+
+
+class FakeOfferSnapshotStore:
+    """Guarda en memoria las ofertas recibidas; `stored` simula snapshots previos."""
+
+    def __init__(self, stored: dict[str, JobOffer] | None = None) -> None:
+        self.stored: dict[str, JobOffer] = dict(stored or {})
+        self.saved: list[JobOffer] = []
+
+    def save(self, offer: JobOffer) -> None:
+        self.saved.append(offer)
+        self.stored[offer.linkedin_id] = offer
+
+    def load(self, linkedin_id: str) -> JobOffer | None:
+        return self.stored.get(linkedin_id)
 
 
 class FakeSemanticMemory:
@@ -260,6 +285,7 @@ class Harness:
     )
     offers: FakeOfferSource | None = None
     states: FakeOfferStateStore | None = None
+    snapshots: FakeOfferSnapshotStore = field(default_factory=FakeOfferSnapshotStore)
     memory: FakeSemanticMemory | None = None
     blocker: FakeRunBlocker = field(default_factory=FakeRunBlocker)
     log: FakeRunLogWriter = field(default_factory=FakeRunLogWriter)
@@ -282,6 +308,7 @@ class Harness:
             criteria=self.criteria,
             offers=self.offers,
             states=self.states,
+            snapshots=self.snapshots,
             memory=self.memory,
             new_brake=brake_factory,
         )
@@ -480,6 +507,7 @@ def test_hiring_contact_never_reaches_memory_state_log_or_shortlist(
         repr(harness.states.marks),
         repr(harness.log.entries),
         repr(shortlist.model_dump()),
+        repr(harness.snapshots.saved),
     ]
     assert all(_CONTACT not in text for text in leaked)
 
@@ -736,3 +764,99 @@ def test_la_shortlist_no_llama_al_borrado(monkeypatch: pytest.MonkeyPatch) -> No
     assert harness.memory is not None
     assert harness.memory.forget_calls == []
     assert "forget_offers_saved_before" not in events
+
+
+# --- Snapshots, pendientes y resumen de la pasada ----------------------------
+
+
+def test_guarda_un_snapshot_por_oferta_recolectada_sin_contacto(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cada oferta recolectada deja su snapshot, sin `hiring_contact`."""
+    _fixed_scores(monkeypatch, {"1": 90, "2": 10})
+    harness = Harness(offers=FakeOfferSource((_offer("1"), _offer("2")), events=[]))
+
+    harness.execute()
+
+    assert [offer.linkedin_id for offer in harness.snapshots.saved] == ["1", "2"]
+    assert all(offer.hiring_contact is None for offer in harness.snapshots.saved)
+    assert harness.snapshots.saved[0].description == "Descripción ficticia 1."
+
+
+def test_pendiente_con_snapshot_se_reabre_y_pasa_a_visto(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Una `pendiente` se puntúa desde su snapshot, compite y queda en `visto`."""
+    _fixed_scores(monkeypatch, {"1": 80, "7": 95})
+    harness = Harness(
+        offers=FakeOfferSource((_offer("1"),), events=[]),
+        states=FakeOfferStateStore(frozenset(), events=[], pending=frozenset({"7"})),
+        snapshots=FakeOfferSnapshotStore({"7": _offer("7", hiring_contact=None)}),
+    )
+
+    shortlist = harness.execute()
+
+    assert [entry.linkedin_id for entry in shortlist.offers] == ["7", "1"]
+    assert harness.states is not None
+    assert harness.states.marks == [
+        ("1", OfferState.VISTO),
+        ("7", OfferState.VISTO),
+    ]
+    assert harness.memory is not None
+    assert [record.linkedin_id for record in harness.memory.offers] == ["1"]
+
+
+def test_pendiente_no_se_vuelve_a_abrir_en_la_busqueda() -> None:
+    """La búsqueda recibe la `pendiente` como conocida: no la abre otra vez."""
+    harness = Harness(
+        states=FakeOfferStateStore(
+            frozenset({"9"}), events=[], pending=frozenset({"7"})
+        ),
+    )
+
+    harness.execute()
+
+    assert harness.offers is not None
+    assert harness.offers.calls[0]["seen_ids"] == frozenset({"7", "9"})
+
+
+def test_pendiente_sin_snapshot_sigue_pendiente() -> None:
+    """Sin snapshot no hay qué puntuar: no entra ni se marca."""
+    harness = Harness(
+        states=FakeOfferStateStore(frozenset(), events=[], pending=frozenset({"7"})),
+    )
+
+    shortlist = harness.execute()
+
+    assert shortlist.offers == ()
+    assert harness.states is not None
+    assert harness.states.marks == []
+    assert shortlist.summary is not None
+    assert shortlist.summary.reopened == 0
+
+
+def test_resumen_de_la_pasada(monkeypatch: pytest.MonkeyPatch) -> None:
+    """El resumen cuenta búsquedas, fichas, nuevas, reabiertas y el umbral."""
+    _fixed_scores(monkeypatch, {"1": 90, "2": 10, "7": 75})
+
+    class BudgetSource(FakeOfferSource):
+        def collect_offers(self, steps: Any, **kwargs: Any) -> Any:
+            offers, budget = super().collect_offers(steps, **kwargs)
+            return offers, budget.model_copy(update={"searches": 2, "offers_opened": 5})
+
+    harness = Harness(
+        offers=BudgetSource((_offer("1"), _offer("2")), events=[]),
+        states=FakeOfferStateStore(frozenset(), events=[], pending=frozenset({"7"})),
+        snapshots=FakeOfferSnapshotStore({"7": _offer("7")}),
+    )
+
+    shortlist = harness.execute()
+
+    assert shortlist.summary is not None
+    assert shortlist.summary.model_dump() == {
+        "searches": 2,
+        "offers_opened": 5,
+        "offers_scored": 2,
+        "reopened": 1,
+        "fit_threshold": 70,
+    }

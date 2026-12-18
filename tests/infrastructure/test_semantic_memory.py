@@ -27,6 +27,7 @@ from job_helper.infrastructure.ai.semantic_memory import (
     AiSettings,
     AiSettingsError,
     Mem0SemanticMemory,
+    NoSemanticMemory,
     SemanticMemoryError,
     build_mem0_memory,
 )
@@ -619,6 +620,64 @@ def test_falta_la_clave_nombra_la_variable(blank: str) -> None:
         )
 
     assert "OPENCODE_API_KEY" in str(excinfo.value)
+
+
+# --- OpenCode opcional: sin configuración, memoria desactivada ---------------
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        {},
+        {"OPENCODE_BASE_URL": "", "OPENCODE_API_KEY": "   "},
+        {"OPENCODE_CHAT_MODEL": "opencode-go/otro-ficticio"},
+    ],
+)
+def test_sin_opencode_los_ajustes_opcionales_son_none(env: dict[str, str]) -> None:
+    assert AiSettings.from_env_optional(env) is None
+
+
+def test_con_opencode_los_ajustes_opcionales_se_leen() -> None:
+    settings = AiSettings.from_env_optional(
+        {"OPENCODE_BASE_URL": FAKE_BASE_URL, "OPENCODE_API_KEY": FAKE_KEY}
+    )
+
+    assert settings is not None
+    assert settings.base_url == FAKE_BASE_URL
+    assert settings.api_key == FAKE_KEY
+
+
+@pytest.mark.parametrize("missing", ["OPENCODE_BASE_URL", "OPENCODE_API_KEY"])
+def test_opencode_a_medias_sigue_nombrando_la_variable(missing: str) -> None:
+    env = {"OPENCODE_BASE_URL": FAKE_BASE_URL, "OPENCODE_API_KEY": FAKE_KEY}
+    del env[missing]
+
+    with pytest.raises(AiSettingsError) as excinfo:
+        AiSettings.from_env_optional(env)
+
+    assert missing in str(excinfo.value)
+    assert FAKE_KEY not in str(excinfo.value)
+
+
+def test_memoria_desactivada_cumple_el_puerto_y_no_guarda_nada() -> None:
+    memory = NoSemanticMemory()
+
+    assert isinstance(memory, SemanticMemory)
+    assert memory.remember_profile(FAKE_PROFILE) is None
+    assert (
+        memory.remember_offer(
+            OfferMemory(
+                linkedin_id="1",
+                title="Oferta ficticia",
+                company="Empresa ficticia",
+                url="https://www.linkedin.test/jobs/1",
+                description=None,
+                total=80,
+            )
+        )
+        is None
+    )
+    assert memory.forget_offers_saved_before(datetime.now(timezone.utc)) == 0
 
 
 def test_api_key_is_not_in_repr() -> None:

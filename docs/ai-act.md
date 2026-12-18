@@ -1,11 +1,11 @@
 # Clasificación según el AI Act
 
-Reglamento (UE) 2024/1689, CELEX 32024R1689. Fecha: 2026-12-01 · Revisión: 2026-12-03.
+Reglamento (UE) 2024/1689, CELEX 32024R1689. Fecha: 2026-12-01 · Revisión: 2026-12-15.
 
 ## Sistema evaluado
 
 - **Descripción:** herramienta local que recoge, filtra y puntúa ofertas de LinkedIn para una persona. La puntuación es determinista: no usa modelos ni azar, y valora ofertas contra el perfil. La memoria semántica (Mem0) usa la API de OpenCode para los embeddings, con `text-embedding-3-small`. `OPENCODE_CHAT_MODEL` queda como variable de configuración (por defecto `opencode-go/hy4-flash`); Mem0 se llama sin inferencia y el guardado no llama a un modelo de chat.
-- **Rol de la persona responsable:** responsable del despliegue, la persona que configura y ejecuta el proyecto en su Mac. Proveedor: ninguno; el sistema no se comercializa ni se pone en servicio para terceros. `docs/CONSTITUTION.md` declara el rol en el tratamiento de datos (responsable).
+- **Rol de la persona responsable:** responsable del despliegue, la persona que configura y ejecuta el proyecto en su ordenador. Proveedor: ninguno; el sistema no se comercializa ni se pone en servicio para terceros. `docs/CONSTITUTION.md` declara el rol en el tratamiento de datos (responsable).
 
 ## Categoría propuesta
 
@@ -23,7 +23,9 @@ Reglamento (UE) 2024/1689, CELEX 32024R1689. Fecha: 2026-12-01 · Revisión: 202
 | 4 | Excepciones | No aplica: el paso 3 no dio alto riesgo. | art. 6.3 y 6.4 |
 | 5 | Transparencia | No aplica: no interactúa con personas ni genera contenido sintético. | art. 50 |
 
-Al añadir la puntuación se repitieron los pasos 3 y 5; la clasificación no cambia. Si la puntuación pasa a valorar personas, o un modelo empieza a decidir sobre ofertas, hay que repetir los pasos 3 y 5, porque la finalidad cambia.
+Al añadir la puntuación se repitieron los pasos 3 y 5; la clasificación no cambia.
+
+2026-12-15: el sistema añade una función opcional que genera texto (carta de presentación y CV personalizado) con un modelo local que la persona sirve con llama.cpp u Ollama. El texto lo revisa la persona y el código no lo envía ni decide sobre ofertas o personas. Esto afecta a la respuesta del paso 5 («no genera contenido sintético»), que queda pendiente de revisión por la persona responsable. Si la puntuación pasa a valorar personas, o un modelo empieza a decidir sobre ofertas, hay que repetir los pasos 3 y 5, porque la finalidad cambia.
 
 ## Obligaciones asociadas
 
