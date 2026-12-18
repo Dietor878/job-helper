@@ -9,9 +9,6 @@ from pathlib import Path
 
 from job_helper.application.run_log_writer import RunLogEntry
 
-# Windows no tiene `O_NOFOLLOW`; allí la bandera no añade nada.
-_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
-
 
 class JsonRunLog:
     """Añade exactamente un registro JSON por ejecución terminada."""
@@ -40,7 +37,8 @@ class JsonRunLog:
             "notices": list(entry.notices),
             "result": entry.result,
         }
-        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | _NOFOLLOW
+        # Windows no tiene O_NOFOLLOW: allí se abre sin esa protección.
+        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
         descriptor = os.open(self._path, flags, 0o600)
         with os.fdopen(descriptor, "a", encoding="utf-8") as stream:
             json.dump(payload, stream, ensure_ascii=False)

@@ -1,13 +1,14 @@
 """Raíz de composición de la shortlist diaria (RF-13).
 
 Único sitio donde se crean las dependencias concretas del caso de uso. No lee
-`.env` ni el entorno, y la página de Playwright la abre y la cierra quien llama.
+`.env` ni el entorno: los ajustes de la API de OpenCode llegan ya construidos
+en `ai` (o `None` si no se usa OpenCode), y la página de Playwright la abre y
+la cierra quien llama.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -18,12 +19,19 @@ from job_helper.application.build_daily_shortlist import (
 from job_helper.application.run_brake import RunBrake, build_run_brake
 from job_helper.domain.shortlist import Shortlist
 from job_helper.infrastructure.ai.offer_state import SqliteOfferStateStore
+from job_helper.infrastructure.ai.semantic_memory import (
+    MEM0_HISTORY_FILE,
+    AiSettings,
+    Mem0SemanticMemory,
+    NoSemanticMemory,
+    build_mem0_memory,
+)
 from job_helper.infrastructure.browser.linkedin_jobs import LinkedInJobSearch
 from job_helper.infrastructure.storage.criteria import FileCriteriaSource
+from job_helper.infrastructure.storage.offer_snapshots import JsonOfferSnapshotStore
 from job_helper.infrastructure.storage.profile import FileProfileSource
 from job_helper.infrastructure.storage.run_block import FileRunBlocker
 from job_helper.infrastructure.storage.run_log import JsonRunLog
-from job_helper.infrastructure.storage.shortlist_archive import JsonShortlistArchive
 
 
 def build_daily_shortlist_service(
@@ -32,13 +40,16 @@ def build_daily_shortlist_service(
     profile_path: Path,
     criteria_path: Path,
     data_dir: Path,
+    ai: AiSettings | None,
 ) -> Callable[[BuildDailyShortlistCommand], Shortlist]:
     """Devuelve el caso de uso `build_daily_shortlist` listo para ejecutarse.
 
+    Con `ai=None` la memoria queda desactivada (`NoSemanticMemory`): no se
+    llama a OpenCode ni a Qdrant, y la shortlist sale igual.
     `page` es una página de Playwright ya abierta; Playwright no se importa aquí.
     `data_dir` se resuelve a ruta absoluta y es la raíz de todos los datos: el
-    bloqueo, el registro, el estado de las ofertas (RF-03) y las listas
-    guardadas en `shortlists/`, una por día de la fecha local.
+    bloqueo, el registro, el estado de las ofertas, los snapshots de
+    `offer-snapshots/` y la carpeta de Mem0 (RF-03).
     Cada llamada a `new_brake` crea un freno nuevo, con su bloqueo y su registro
     en `data_dir` (RF-14).
     """
@@ -55,7 +66,14 @@ def build_daily_shortlist_service(
         criteria=FileCriteriaSource(criteria_path),
         offers=LinkedInJobSearch(page),
         states=SqliteOfferStateStore(root / "offer-state.sqlite"),
-        archive=JsonShortlistArchive(root / "shortlists"),
-        today=date.today,
+        snapshots=JsonOfferSnapshotStore(root / "offer-snapshots"),
+        memory=(
+            Mem0SemanticMemory(
+                build_mem0_memory(ai, data_dir=root),
+                history_db_path=root / MEM0_HISTORY_FILE,
+            )
+            if ai is not None
+            else NoSemanticMemory()
+        ),
         new_brake=new_brake,
     )

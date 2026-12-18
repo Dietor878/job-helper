@@ -7,9 +7,6 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 
-# Windows no tiene `O_NOFOLLOW`; allí la bandera no añade nada.
-_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
-
 
 class FileRunBlocker:
     """Mantiene el bloqueo hasta que la persona borra manualmente el fichero."""
@@ -25,7 +22,8 @@ class FileRunBlocker:
         """Escribe la señal y la fecha del bloqueo."""
         self._path.parent.mkdir(parents=True, exist_ok=True)
         payload = {"signal": signal, "blocked_at": _iso_utc(when)}
-        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | _NOFOLLOW
+        # Windows no tiene O_NOFOLLOW: allí se abre sin esa protección.
+        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
         descriptor = os.open(self._path, flags, 0o600)
         with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
             json.dump(payload, stream, ensure_ascii=False)

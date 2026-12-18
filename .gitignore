@@ -12,6 +12,9 @@ __pycache__/
 # Ficheros reales de perfil y criterios (profile.example.md y criteria.example.yaml sí se versionan)
 profile.md
 criteria.yaml
+# Plantillas reales de carta y CV (cover-letter.example.md y cv.example.md sí se versionan)
+cover-letter.md
+cv.md
 data/
 output/
 .job-helper/

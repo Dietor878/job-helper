@@ -9,6 +9,8 @@ searches:
     modality: remote
     # Antigüedad máxima: r86400 (24 h), r604800 (última semana) o r2592000 (último mes); el prefijo f_TPR= es opcional y vacío no filtra
     posted_within: "f_TPR=r86400"
+    # Casillas de «Nivel de experiencia» de LinkedIn: Nivel básico, Administrador (Associate), Sénior, Director o Ejecutivo; vacío no filtra
+    experience_levels: ["Administrador", "Sénior"]
   -
     # Puestos o palabras clave del título
     roles: ["desarrollador backend"]
@@ -18,6 +20,8 @@ searches:
     modality: [remote, hybrid]
     # Antigüedad máxima: r86400 (24 h), r604800 (última semana) o r2592000 (último mes); el prefijo f_TPR= es opcional y vacío no filtra
     posted_within: "f_TPR=r86400"
+    # Casillas de «Nivel de experiencia» de LinkedIn: Nivel básico, Administrador (Associate), Sénior, Director o Ejecutivo; vacío no filtra
+    experience_levels: ["Administrador", "Sénior"]
 # Límites por ejecución del flujo diario
 limits:
   # Número máximo de búsquedas en una ejecución
@@ -79,6 +83,8 @@ exclusions:
   sectors: ["juego de azar"]
   # Tipos de contrato que descartan la oferta
   contract_types: ["autónomo"]
+  # Años de experiencia que, si la descripción exige más, descartan la oferta; sin la clave no se filtra
+  max_experience_years: 5
 # Pesos de la rúbrica de puntuación (deben sumar 100)
 rubric:
   # Peso del encaje de stack

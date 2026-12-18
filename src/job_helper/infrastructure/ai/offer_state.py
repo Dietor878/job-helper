@@ -6,11 +6,9 @@ import sqlite3
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
 
 from langgraph.store.sqlite import SqliteStore
 
-from job_helper.domain.application_tracking import TrackedState
 from job_helper.domain.offer_state import OfferState
 
 _NAMESPACE = ("offer_state",)
@@ -22,7 +20,7 @@ def _utc_now() -> datetime:
 
 
 class SqliteOfferStateStore:
-    """Satisface los puertos `OfferStateStore` y `OfferTracking` de forma estructural.
+    """Satisface `OfferStateStore` y `OfferStateReader` de forma estructural.
 
     El estado vive en `data/offer-state.sqlite`. Cada escritura guarda el
     estado y la fecha de marcado en ISO 8601 UTC, generada por el adaptador
@@ -48,36 +46,30 @@ class SqliteOfferStateStore:
 
     def load_known_ids(self) -> frozenset[str]:
         """Devuelve los IDs de LinkedIn de todos los estados guardados."""
-        return frozenset(item.key for item in self._all_items())
+        return frozenset(self._load(None))
 
-    def load_tracked(self) -> tuple[TrackedState, ...]:
-        """Devuelve las ofertas con estado de seguimiento, sin las `visto`.
+    def load_pending_ids(self) -> frozenset[str]:
+        """Devuelve los IDs de LinkedIn de las ofertas en `pendiente`."""
+        return frozenset(self._load({"state": OfferState.PENDIENTE.value}))
 
-        Un registro con un estado o una fecha que no se reconocen se omite.
-        """
-        tracked: list[TrackedState] = []
-        for item in self._all_items():
-            value = item.value if isinstance(item.value, dict) else {}
-            marked_at = value.get("marked_at")
-            try:
-                state = OfferState(value.get("state"))
-            except ValueError:
-                continue
-            if state is OfferState.VISTO or not isinstance(marked_at, str):
-                continue
-            tracked.append(
-                TrackedState(linkedin_id=item.key, state=state, marked_at=marked_at)
-            )
-        return tuple(tracked)
+    def load_states(self) -> dict[str, OfferState]:
+        """Devuelve el estado guardado de cada ID de LinkedIn."""
+        return {key: OfferState(state) for key, state in self._load(None).items()}
 
-    def _all_items(self) -> list[Any]:
-        items: list[Any] = []
+    def _load(self, value_filter: dict[str, str] | None) -> dict[str, str]:
+        """Recorre todas las páginas del store, con o sin filtro por estado."""
+        known: dict[str, str] = {}
         offset = 0
         while True:
-            page = self._store.search(_NAMESPACE, limit=_PAGE_SIZE, offset=offset)
-            items.extend(page)
+            page = self._store.search(
+                _NAMESPACE,
+                filter=value_filter,
+                limit=_PAGE_SIZE,
+                offset=offset,
+            )
+            known.update((item.key, item.value["state"]) for item in page)
             if len(page) < _PAGE_SIZE:
-                return items
+                return known
             offset += _PAGE_SIZE
 
     def mark_state(self, linkedin_id: str, state: OfferState) -> None:

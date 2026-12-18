@@ -33,10 +33,6 @@ class PageDouble:
     def __init__(self, webdriver: bool) -> None:
         self.webdriver = webdriver
         self.evaluate_calls: list[str] = []
-        self.brought_to_front = 0
-
-    def bring_to_front(self) -> None:
-        self.brought_to_front += 1
 
     def evaluate(self, script: str) -> bool:
         self.evaluate_calls.append(script)
@@ -337,7 +333,6 @@ def test_new_page_devuelve_la_pagina_de_playwright(tmp_path: Path) -> None:
     assert playwright.context.new_page_calls == 1
     assert page is playwright.context.created_pages[0]
     assert page is not playwright.context.pages[0]
-    assert page.brought_to_front == 1
     session.close()
 
 

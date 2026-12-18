@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Self
 
-from pydantic import model_validator
+from pydantic import NonNegativeInt, model_validator
 
 from job_helper.domain.modality import Modality
 from job_helper.domain.model import DomainModel
@@ -17,6 +17,7 @@ class Search(DomainModel):
     locations: tuple[str, ...]
     modalities: tuple[Modality, ...]
     posted_within: str
+    experience_levels: tuple[str, ...] = ()
 
 
 class Limits(DomainModel):
@@ -54,6 +55,8 @@ class Exclusions(DomainModel):
     companies: tuple[str, ...]
     sectors: tuple[str, ...]
     contract_types: tuple[str, ...]
+    # Años de experiencia exigidos por encima de los que se descarta; `None` no filtra.
+    max_experience_years: NonNegativeInt | None = None
 
 
 class Rubric(DomainModel):

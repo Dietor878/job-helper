@@ -28,6 +28,7 @@ from job_helper.domain.criteria import (
 from job_helper.domain.modality import Modality
 from job_helper.domain.search_url import (
     DATE_LABELS,
+    EXPERIENCE_LABELS,
     GEO_IDS,
     LINKEDIN_JOBS_SEARCH_URL,
     MODALITY_TEXT,
@@ -304,6 +305,47 @@ def test_posted_within_desconocido_falla_con_validacion() -> None:
         _steps_for(_search(posted_within="r999"))
 
     assert exc_info.value.code == "search.posted_within.invalid_posted_within"
+
+
+# Nivel de experiencia: casillas de «Todos los filtros»
+
+
+def test_sin_niveles_de_experiencia_no_filtra_por_nivel() -> None:
+    steps = _steps_for(_search())
+
+    assert steps[0].experience_levels == ()
+
+
+def test_niveles_de_experiencia_en_orden_sin_espacios_ni_repetidos() -> None:
+    steps = _steps_for(
+        _search(
+            experience_levels=(
+                " Nivel básico ",
+                "Administrador",
+                "Nivel básico",
+                "  ",
+            )
+        )
+    )
+
+    assert steps[0].experience_levels == ("Nivel básico", "Administrador")
+
+
+def test_cada_nivel_de_linkedin_es_valido() -> None:
+    steps = _steps_for(_search(experience_levels=EXPERIENCE_LABELS))
+
+    assert steps[0].experience_levels == EXPERIENCE_LABELS
+
+
+@pytest.mark.parametrize(
+    "level", ["Junior", "nivel básico", "Sin experiencia", "Prácticas", "entry_level"]
+)
+def test_nivel_de_experiencia_desconocido_falla_con_validacion(level: str) -> None:
+    with pytest.raises(DomainError) as exc_info:
+        _steps_for(_search(experience_levels=(level,)))
+
+    assert exc_info.value.code == "search.experience_levels.unknown_experience_level"
+    assert exc_info.value.kind is Kind.VALIDATION
 
 
 # Varias búsquedas: un paso por `Search`, en orden, sin duplicados exactos

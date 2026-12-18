@@ -14,11 +14,7 @@ from pydantic import ValidationError
 from job_helper.domain.criteria import Criteria
 from job_helper.domain.fit_score import FitScore
 from job_helper.domain.modality import Modality
-from job_helper.domain.shortlist import (
-    ScoredOffer,
-    merge_saved_offers,
-    select_shortlist,
-)
+from job_helper.domain.shortlist import ScoredOffer, select_shortlist
 
 CriteriaFactory = Callable[..., Criteria]
 
@@ -190,16 +186,3 @@ def test_shortlist_output_never_carries_hiring_contact(
     dumped = shortlist.model_dump()
     assert "hiring_contact" not in dumped
     assert "hiring_contact" not in dumped["offers"][0]
-
-
-def test_merge_keeps_the_latest_version_of_a_repeated_offer_sorted_by_total() -> None:
-    merged = merge_saved_offers(
-        (_scored("a", 70), _scored("b", 90)),
-        (_scored("a", 95), _scored("c", 60)),
-    )
-
-    assert [(offer.linkedin_id, offer.fit.total) for offer in merged] == [
-        ("a", 95),
-        ("b", 90),
-        ("c", 60),
-    ]

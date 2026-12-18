@@ -513,32 +513,58 @@ def test_empty_detail_defaults_for_signals_and_size() -> None:
     assert detail.company_size is None
 
 
+# La página actual llama a la descripción «Acerca del empleo» («About the job»
+# con la interfaz en inglés). Las señales dentro de ella no cuentan.
+
+
 @pytest.mark.parametrize("heading", ["Acerca del empleo", "About the job"])
-def test_description_under_2026_heading(heading: str) -> None:
+def test_current_description_headings_are_recognized(heading: str) -> None:
     html = (
-        f"<main><h2>{heading}</h2><p>Buscamos perfil junior con JavaScript.</p>"
-        "<h2>Acerca de la empresa</h2><p>11-50 empleados</p></main>"
+        "<main>"
+        f"<h2>{heading}</h2>"
+        '<div><span data-testid="expandable-text-box"><strong>Qué harás</strong>'
+        "<br>Maquetar con HTML y CSS. Empresa verificada.</span></div>"
+        "<h2>Acerca de la empresa</h2><p>51-200 empleados</p>"
+        "</main>"
     )
 
     detail = extract_offer_detail(html)
 
-    assert detail.description == "Buscamos perfil junior con JavaScript."
-    assert detail.company_size == (11, 50)
+    assert (
+        detail.description == "Qué harás Maquetar con HTML y CSS. Empresa verificada."
+    )
+    assert detail.company_size == (51, 200)
+    assert detail.company_trust_signals == ("employee_count",)
 
 
-def test_footer_language_selector_does_not_leak_into_description() -> None:
-    """Sin encabezado tras la descripción, el selector de idioma del pie no entra."""
+def test_meet_the_hiring_team_heading_fills_hiring_contact() -> None:
     html = (
-        "<main><h2>Acerca del empleo</h2><p>Inglés avanzado.</p></main>"
-        "<div><nav><a href='#'>Accesibilidad</a></nav>"
-        "<label><p>Seleccionar idioma</p></label><select>"
-        "<option>Deutsch (alemán)</option><option>Français (francés)</option>"
-        "</select></div>"
+        "<h2>About the job</h2><p>Build web pages.</p>"
+        "<h2>Meet the hiring team</h2><p>Ana Pérez</p>"
+        "<h2>About the company</h2><p>Otra cosa.</p>"
     )
 
-    description = extract_offer_detail(html).description or ""
+    detail = extract_offer_detail(html)
 
-    assert description.startswith("Inglés avanzado.")
-    assert "alemán" not in description
-    assert "francés" not in description
-    assert "Accesibilidad" not in description
+    assert detail.description == "Build web pages."
+    assert detail.hiring_contact == "Ana Pérez"
+
+
+def test_aside_and_footer_close_the_section_when_next_heading_is_missing() -> None:
+    """Lectura temprana: aún no hay «Acerca de la empresa» tras la descripción."""
+    html = (
+        "<main><h2>Acerca del empleo</h2><p>Maquetar con HTML y CSS.</p>"
+        "<p>Beneficios encontrados en el anuncio</p><p>Seguro médico</p></main>"
+        "<aside><p>¿Estás buscando candidatos?</p><p>51-200 empleados</p></aside>"
+        '<footer aria-label="Pie de página"><p>Seleccionar idioma</p>'
+        "<p>Deutsch (alemán)</p><p>Français (francés)</p></footer>"
+    )
+
+    detail = extract_offer_detail(html)
+
+    assert detail.description == (
+        "Maquetar con HTML y CSS. Beneficios encontrados en el anuncio Seguro médico"
+    )
+    assert "alemán" not in detail.description
+    # El texto de fuera de las secciones sigue contando para el tamaño.
+    assert detail.company_size == (51, 200)

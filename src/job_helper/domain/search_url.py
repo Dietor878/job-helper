@@ -1,9 +1,9 @@
-"""Pasos puros de búsqueda de ofertas de LinkedIn: consulta, ubicación y fecha.
+"""Pasos puros de búsqueda de LinkedIn: consulta, ubicación, fecha y experiencia.
 
 La recolección no construye URLs con parámetros. Abre la página base y escribe
-la consulta en la caja de búsqueda; la ubicación y la fecha se eligen en los
-filtros. Los ids de ubicación sirven para validar la opción elegida, nunca para
-montar una URL.
+la consulta en la caja de búsqueda; la ubicación, la fecha y el nivel de
+experiencia se eligen en los filtros. Los ids de ubicación sirven para validar
+la opción elegida, nunca para montar una URL.
 """
 
 from __future__ import annotations
@@ -41,6 +41,18 @@ DATE_LABELS: Final[dict[str, str]] = {
     "r2592000": "Último mes",
 }
 
+# Casillas de «Nivel de experiencia» en «Todos los filtros», con el texto de la
+# interfaz en español de LinkedIn (comprobado en el panel el 2026-12-14). En
+# inglés son Entry level, Associate, Mid-Senior level, Director y Executive.
+# «Prácticas» no es un nivel: está en «Tipo de empleo».
+EXPERIENCE_LABELS: Final[tuple[str, ...]] = (
+    "Nivel básico",
+    "Administrador",
+    "Sénior",
+    "Director",
+    "Ejecutivo",
+)
+
 _ROLES_JOINER: Final = " OR "
 _MODALITY_JOINER: Final = " or "
 
@@ -49,13 +61,15 @@ class SearchSteps(DomainModel):
     """Una navegación a la página base y sus interacciones de filtro.
 
     `query` se escribe en la caja de búsqueda, `location` es el nombre que se
-    elige en el filtro de ubicación (o `None`) y `posted_within` es el código de
-    fecha de `DATE_LABELS` (o cadena vacía).
+    elige en el filtro de ubicación (o `None`), `posted_within` es el código de
+    fecha de `DATE_LABELS` (o cadena vacía) y `experience_levels` son las
+    casillas de `EXPERIENCE_LABELS` que se marcan (vacío no filtra por nivel).
     """
 
     query: str
     location: str | None = Field(default=None)
     posted_within: str
+    experience_levels: tuple[str, ...] = ()
 
 
 def build_search_steps(criteria: Criteria) -> tuple[SearchSteps, ...]:
@@ -76,6 +90,7 @@ def build_search_steps(criteria: Criteria) -> tuple[SearchSteps, ...]:
             query=query,
             location=_location(search.locations),
             posted_within=posted_within,
+            experience_levels=_experience_levels(search.experience_levels),
         )
         if step in seen:
             continue
@@ -105,6 +120,19 @@ def _location(locations: tuple[str, ...]) -> str | None:
         if name not in GEO_IDS:
             fail("search.location", "unknown_location")
     return names[0] if names else None
+
+
+def _experience_levels(levels: tuple[str, ...]) -> tuple[str, ...]:
+    """Quita espacios y repetidos, conserva el orden y valida cada nivel."""
+    picked: list[str] = []
+    for level in levels:
+        name = level.strip()
+        if not name or name in picked:
+            continue
+        if name not in EXPERIENCE_LABELS:
+            fail("search.experience_levels", "unknown_experience_level")
+        picked.append(name)
+    return tuple(picked)
 
 
 def _posted_within_code(posted_within: str) -> str:

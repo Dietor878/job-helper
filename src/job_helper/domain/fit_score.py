@@ -28,13 +28,13 @@ _UNKNOWN_SCORE: Final = 50
 _DOMINATED_WEIGHT: Final = Fraction(1)
 _LEARNING_WEIGHT: Final = Fraction(7, 10)
 
-# Distancia entre modalidades: remoto, híbrido, presencial. Cada paso de
-# distancia con la preferida resta la mitad de la puntuación.
-_MODALITY_ORDER: Final[dict[Modality, int]] = {
-    Modality.REMOTE: 0,
-    Modality.HYBRID: 1,
-    Modality.ONSITE: 2,
-}
+# Escala de modalidades: cada paso de distancia a la preferida resta 50 puntos.
+# Con preferencia remota da remoto 100, híbrido 50 y presencial 0.
+_MODALITY_SCALE: Final[tuple[Modality, ...]] = (
+    Modality.REMOTE,
+    Modality.HYBRID,
+    Modality.ONSITE,
+)
 _MODALITY_STEP: Final = 50
 
 _SENIORITY_WORDS: Final[dict[Seniority, tuple[str, ...]]] = {
@@ -89,15 +89,15 @@ def _seniority(offer: JobOffer, desired: Seniority) -> int:
     return _FULL if desired in levels else 0
 
 
-def _modality_half(offered: Modality, preferred: Modality) -> int:
-    if offered not in _MODALITY_ORDER or preferred not in _MODALITY_ORDER:
+def _modality_score(offered: Modality, preferred: Modality) -> int:
+    if offered not in _MODALITY_SCALE or preferred not in _MODALITY_SCALE:
         return _UNKNOWN_SCORE
-    distance = abs(_MODALITY_ORDER[offered] - _MODALITY_ORDER[preferred])
+    distance = abs(_MODALITY_SCALE.index(offered) - _MODALITY_SCALE.index(preferred))
     return _FULL - _MODALITY_STEP * distance
 
 
 def _modality_and_location(offer: JobOffer, preferences: Preferences) -> int:
-    modality_half = _modality_half(offer.modality, preferences.modality)
+    modality_half = _modality_score(offer.modality, preferences.modality)
     location_half = 0
     if offer.location and any(
         contains_term(offer.location, location) for location in preferences.locations

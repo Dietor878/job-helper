@@ -280,35 +280,43 @@ def test_close_is_idempotent(tmp_path: Path) -> None:
     store.close()
 
 
-def test_load_tracked_skips_visto_and_keeps_the_latest_state(tmp_path: Path) -> None:
-    db = tmp_path / "state.sqlite"
-    clock = FixedClock(_FIXED_AT)
-    store = _open_with_clock(db, clock)
-    store.mark_state("1", OfferState.VISTO)
-    store.mark_state("2", OfferState.INTERESA)
-    clock.moment = _LATER_AT
-    store.mark_state("2", OfferState.ENTREVISTA)
-    store.mark_state("3", OfferState.RECHAZADO)
-
-    tracked = {item.linkedin_id: item for item in store.load_tracked()}
-    store.close()
-
-    assert set(tracked) == {"2", "3"}
-    assert tracked["2"].state is OfferState.ENTREVISTA
-    assert tracked["2"].marked_at == "2026-12-04T08:00:05Z"
-
-
-def test_load_tracked_skips_records_it_does_not_recognise(tmp_path: Path) -> None:
-    db = tmp_path / "state.sqlite"
-    store = _open(db)
-    store.mark_state("1", OfferState.APLICADO)
-    conn = sqlite3.connect(db)
+def test_pending_ids_only_return_pendiente(tmp_path: Path) -> None:
+    store = _open(tmp_path / "offer-state.sqlite")
     try:
-        raw = SqliteStore(conn)
-        raw.put(_NAMESPACE, "2", {"state": "otro", "marked_at": "x"})
-        raw.put(_NAMESPACE, "3", {"state": "aplicado"})
-    finally:
-        conn.close()
+        store.mark_state("1", OfferState.VISTO)
+        store.mark_state("2", OfferState.PENDIENTE)
+        store.mark_state("3", OfferState.RECHAZADO)
+        store.mark_state("4", OfferState.PENDIENTE)
+        store.mark_state("5", OfferState.APLICADO)
 
-    assert [item.linkedin_id for item in store.load_tracked()] == ["1"]
-    store.close()
+        assert store.load_pending_ids() == frozenset({"2", "4"})
+        assert store.load_known_ids() == frozenset({"1", "2", "3", "4", "5"})
+    finally:
+        store.close()
+
+
+def test_pending_that_becomes_visto_leaves_the_pending_ids(tmp_path: Path) -> None:
+    store = _open(tmp_path / "offer-state.sqlite")
+    try:
+        store.mark_state("2", OfferState.PENDIENTE)
+        store.mark_state("2", OfferState.VISTO)
+
+        assert store.load_pending_ids() == frozenset()
+        assert "2" in store.load_known_ids()
+    finally:
+        store.close()
+
+
+def test_pending_ids_cover_every_page(tmp_path: Path) -> None:
+    store = _open(tmp_path / "offer-state.sqlite")
+    try:
+        for number in range(230):
+            state = OfferState.PENDIENTE if number % 2 else OfferState.VISTO
+            store.mark_state(str(number), state)
+
+        pending = store.load_pending_ids()
+
+        assert len(pending) == 115
+        assert all(int(linkedin_id) % 2 for linkedin_id in pending)
+    finally:
+        store.close()

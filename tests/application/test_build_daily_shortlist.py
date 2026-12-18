@@ -1,18 +1,17 @@
 """Pruebas de build_daily_shortlist con dobles y datos ficticios (TASK-13).
 
-Cubre límite, umbral, marcas `visto`, freno bloqueado, riesgo sin lista parcial,
-cierre del freno con `completed`, la lista guardada del día y que
-`hiring_contact` no sale del caso de uso.
-El freno es un `RunBrake` real sobre un bloqueador y un registro dobles; la
-puntuación se sustituye por totales fijados para que cada test controle el
-resultado.
+Cubre límite, umbral, marcas `visto`, memoria del perfil, freno bloqueado,
+riesgo sin lista parcial, cierre del freno con `completed` y que
+`hiring_contact` no sale del caso de uso. El freno es un `RunBrake` real sobre
+un bloqueador y un registro dobles; la puntuación se sustituye por totales
+fijados para que cada test controle el resultado.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
-from datetime import date
+from dataclasses import dataclass, field, fields
+from datetime import datetime
 from typing import Any
 
 import pytest
@@ -28,6 +27,7 @@ from job_helper.application.run_brake import (
     build_run_brake,
 )
 from job_helper.application.run_log_writer import RunLogEntry
+from job_helper.application.semantic_memory import OfferMemory
 from job_helper.domain.criteria import (
     CompanySize,
     Criteria,
@@ -46,7 +46,6 @@ from job_helper.domain.offer_state import OfferState
 from job_helper.domain.profile_terms import ProfileTerms
 from job_helper.domain.search_url import build_search_steps
 from job_helper.domain.seniority import Seniority
-from job_helper.domain.shortlist import SavedShortlist, Shortlist
 from job_helper.domain.volume_budget import volume_budget
 from job_helper.shared.errors import DomainError
 
@@ -183,8 +182,15 @@ class FakeOfferSource:
 
 
 class FakeOfferStateStore:
-    def __init__(self, seen: frozenset[str], *, events: list[str]) -> None:
-        self.seen = seen
+    def __init__(
+        self,
+        seen: frozenset[str],
+        *,
+        events: list[str],
+        pending: frozenset[str] = frozenset(),
+    ) -> None:
+        self.seen = seen | pending
+        self.pending = pending
         self.events = events
         self.loads = 0
         self.marks: list[tuple[str, OfferState]] = []
@@ -193,26 +199,60 @@ class FakeOfferStateStore:
         self.loads += 1
         return self.seen
 
+    def load_pending_ids(self) -> frozenset[str]:
+        return self.pending
+
     def mark_state(self, linkedin_id: str, state: OfferState) -> None:
         self.events.append(f"mark:{linkedin_id}")
         self.marks.append((linkedin_id, state))
 
 
-class FakeShortlistArchive:
-    def __init__(self, *, events: list[str] | None = None) -> None:
+class FakeOfferSnapshotStore:
+    """Guarda en memoria las ofertas recibidas; `stored` simula snapshots previos."""
+
+    def __init__(self, stored: dict[str, JobOffer] | None = None) -> None:
+        self.stored: dict[str, JobOffer] = dict(stored or {})
+        self.saved: list[JobOffer] = []
+
+    def save(self, offer: JobOffer) -> None:
+        self.saved.append(offer)
+        self.stored[offer.linkedin_id] = offer
+
+    def load(self, linkedin_id: str) -> JobOffer | None:
+        return self.stored.get(linkedin_id)
+
+
+class FakeSemanticMemory:
+    def __init__(
+        self,
+        *,
+        events: list[str],
+        fail_on: str | None = None,
+        fail_profile: bool = False,
+    ) -> None:
         self.events = events
-        self.saved: list[tuple[date, Shortlist]] = []
+        self.fail_on = fail_on
+        self.fail_profile = fail_profile
+        self.profiles: list[str] = []
+        self.offers: list[OfferMemory] = []
+        self.forget_calls: list[datetime] = []
 
-    def save(self, day: date, shortlist: Shortlist) -> None:
-        if self.events is not None:
-            self.events.append("save")
-        self.saved.append((day, shortlist))
+    def remember_profile(self, text: str) -> None:
+        self.events.append("remember_profile")
+        if self.fail_profile:
+            raise RuntimeError("fallo ficticio del perfil")
+        self.profiles.append(text)
 
-    def load_all(self) -> tuple[SavedShortlist, ...]:
-        return ()
+    def remember_offer(self, record: OfferMemory) -> None:
+        self.events.append(f"remember_offer:{record.linkedin_id}")
+        if record.linkedin_id == self.fail_on:
+            raise RuntimeError("fallo ficticio de la memoria")
+        self.offers.append(record)
 
-
-_TODAY = date(2026, 12, 9)
+    def forget_offers_saved_before(self, cutoff: datetime) -> int:
+        self.events.append("forget_offers_saved_before")
+        self.forget_calls.append(cutoff)
+        return 0
 
 
 class FakeRunBlocker:
@@ -245,27 +285,31 @@ class Harness:
     )
     offers: FakeOfferSource | None = None
     states: FakeOfferStateStore | None = None
+    snapshots: FakeOfferSnapshotStore = field(default_factory=FakeOfferSnapshotStore)
+    memory: FakeSemanticMemory | None = None
     blocker: FakeRunBlocker = field(default_factory=FakeRunBlocker)
     log: FakeRunLogWriter = field(default_factory=FakeRunLogWriter)
-    archive: FakeShortlistArchive = field(default_factory=FakeShortlistArchive)
 
     def __post_init__(self) -> None:
         if self.offers is None:
             self.offers = FakeOfferSource(events=self.events)
         if self.states is None:
             self.states = FakeOfferStateStore(frozenset(), events=self.events)
+        if self.memory is None:
+            self.memory = FakeSemanticMemory(events=self.events)
 
     def execute(self) -> Any:
         assert self.offers is not None
         assert self.states is not None
+        assert self.memory is not None
         brake_factory = _brake_factory(self.blocker, self.log)
         use_case = build_daily_shortlist(
             profile=self.profile,
             criteria=self.criteria,
             offers=self.offers,
             states=self.states,
-            archive=self.archive,
-            today=lambda: _TODAY,
+            snapshots=self.snapshots,
+            memory=self.memory,
             new_brake=brake_factory,
         )
         return use_case(BuildDailyShortlistCommand())
@@ -420,7 +464,33 @@ def test_zero_offers_gives_empty_list_and_still_writes_the_run_log() -> None:
     assert [entry.result for entry in harness.log.entries] == ["completed"]
 
 
-def test_hiring_contact_never_reaches_state_log_or_shortlist(
+def test_profile_memory_receives_text_and_each_scored_offer_without_contact(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fixed_scores(monkeypatch, _EIGHT_TOTALS)
+    offers = tuple(_offer(key) for key in _EIGHT_TOTALS)
+    harness = Harness(offers=FakeOfferSource(offers, events=[]))
+
+    harness.execute()
+
+    assert harness.memory is not None
+    assert harness.memory.profiles == [_PROFILE_TEXT]
+    assert [record.linkedin_id for record in harness.memory.offers] == list(
+        _EIGHT_TOTALS
+    )
+    first = harness.memory.offers[0]
+    assert first.title == "Oferta ficticia 1"
+    assert first.company == "Empresa Ficticia S.L."
+    assert first.url == "https://www.linkedin.com/jobs/view/1"
+    assert first.description == "Descripción ficticia 1."
+    assert first.total == 76
+
+
+def test_memory_offer_record_has_no_hiring_contact_field() -> None:
+    assert "hiring_contact" not in {item.name for item in fields(OfferMemory)}
+
+
+def test_hiring_contact_never_reaches_memory_state_log_or_shortlist(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _fixed_scores(monkeypatch, {"1": 90})
@@ -428,13 +498,16 @@ def test_hiring_contact_never_reaches_state_log_or_shortlist(
 
     shortlist = harness.execute()
 
+    assert harness.memory is not None
     assert harness.states is not None
     assert harness.offers is not None
     leaked = [
+        repr(harness.memory.offers),
+        repr(harness.memory.profiles),
         repr(harness.states.marks),
         repr(harness.log.entries),
         repr(shortlist.model_dump()),
-        repr(harness.archive.saved),
+        repr(harness.snapshots.saved),
     ]
     assert all(_CONTACT not in text for text in leaked)
 
@@ -478,11 +551,19 @@ def test_pipeline_runs_in_the_documented_order(
         events=events,
         offers=FakeOfferSource((_offer("1"), _offer("2")), events=events),
         states=FakeOfferStateStore(frozenset(), events=events),
+        memory=FakeSemanticMemory(events=events),
     )
 
     harness.execute()
 
-    assert events == ["collect", "mark:1", "mark:2"]
+    assert events == [
+        "collect",
+        "remember_profile",
+        "remember_offer:1",
+        "mark:1",
+        "remember_offer:2",
+        "mark:2",
+    ]
     assert [entry.result for entry in harness.log.entries] == ["completed"]
 
 
@@ -528,14 +609,17 @@ def test_blocked_run_raises_and_does_not_collect_offers() -> None:
     assert harness.log.entries == []
 
 
-def test_blocked_run_does_not_mark() -> None:
+def test_blocked_run_does_not_mark_or_remember() -> None:
     harness = Harness(blocker=FakeRunBlocker(blocked=True))
 
     with pytest.raises(RunBlockedError):
         harness.execute()
 
     assert harness.states is not None
+    assert harness.memory is not None
     assert harness.states.marks == []
+    assert harness.memory.profiles == []
+    assert harness.memory.offers == []
 
 
 def test_risk_detected_propagates_without_partial_list_or_marks() -> None:
@@ -559,8 +643,10 @@ def test_risk_detected_propagates_without_partial_list_or_marks() -> None:
         harness.execute()
 
     assert harness.states is not None
+    assert harness.memory is not None
     assert harness.states.marks == []
-    assert harness.archive.saved == []
+    assert harness.memory.profiles == []
+    assert harness.memory.offers == []
     assert events == ["collect"]
 
 
@@ -586,30 +672,191 @@ def test_risk_detected_blocks_the_next_run_and_logs_the_stop() -> None:
     assert [entry.result for entry in harness.log.entries] == ["stopped_by_risk"]
 
 
-def test_saves_the_shortlist_under_today_after_marking(
+def test_fallo_de_mem0_no_marca_la_oferta_ni_las_siguientes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _fixed_scores(monkeypatch, {"1": 90, "2": 50})
+    """Escenario 3: Mem0 confirma la primera, falla con la segunda.
+
+    La primera queda `visto`; la segunda y la tercera no se marcan ni se guardan.
+    """
+    _fixed_scores(monkeypatch, {"1": 90, "2": 80, "3": 70})
+    events: list[str] = []
+    harness = Harness(
+        events=events,
+        offers=FakeOfferSource((_offer("1"), _offer("2"), _offer("3")), events=events),
+        states=FakeOfferStateStore(frozenset(), events=events),
+        memory=FakeSemanticMemory(events=events, fail_on="2"),
+    )
+
+    with pytest.raises(RuntimeError, match="fallo ficticio"):
+        harness.execute()
+
+    assert harness.states is not None
+    assert harness.memory is not None
+    assert [linkedin_id for linkedin_id, _ in harness.states.marks] == ["1"]
+    assert "remember_offer:3" not in events
+    assert "mark:3" not in events
+    assert harness.memory.offers and harness.memory.offers[0].linkedin_id == "1"
+    assert harness.log.entries == []
+
+
+def test_memory_failure_propagates_and_keeps_only_offers_saved_before(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fixed_scores(monkeypatch, {"1": 90, "2": 80})
     events: list[str] = []
     harness = Harness(
         events=events,
         offers=FakeOfferSource((_offer("1"), _offer("2")), events=events),
         states=FakeOfferStateStore(frozenset(), events=events),
-        archive=FakeShortlistArchive(events=events),
+        memory=FakeSemanticMemory(events=events, fail_on="2"),
+    )
+
+    with pytest.raises(RuntimeError, match="fallo ficticio"):
+        harness.execute()
+
+    assert harness.states is not None
+    assert [linkedin_id for linkedin_id, _ in harness.states.marks] == ["1"]
+    assert harness.log.entries == []
+
+
+def test_fallo_del_perfil_no_marca_ninguna_oferta(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Escenario 4: si Mem0 falla al guardar el perfil, ninguna oferta se marca."""
+    _fixed_scores(monkeypatch, {"1": 90, "2": 80})
+    events: list[str] = []
+    harness = Harness(
+        events=events,
+        offers=FakeOfferSource((_offer("1"), _offer("2")), events=events),
+        states=FakeOfferStateStore(frozenset(), events=events),
+        memory=FakeSemanticMemory(events=events, fail_profile=True),
+    )
+
+    with pytest.raises(RuntimeError, match="fallo ficticio del perfil"):
+        harness.execute()
+
+    assert harness.states is not None
+    assert harness.memory is not None
+    assert harness.states.marks == []
+    assert harness.memory.offers == []
+    assert not any(event.startswith("remember_offer") for event in events)
+    assert not any(event.startswith("mark:") for event in events)
+
+
+def test_la_shortlist_no_llama_al_borrado(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Escenario 9 y RF-07: la shortlist escribe en la memoria y nunca la borra.
+
+    Hay ofertas que ya cumplen más de 30 días en la memoria; el caso de uso no
+    llama a `forget_offers_saved_before`.
+    """
+    _fixed_scores(monkeypatch, {"1": 90, "2": 80})
+    events: list[str] = []
+    harness = Harness(
+        events=events,
+        offers=FakeOfferSource((_offer("1"), _offer("2")), events=events),
+        states=FakeOfferStateStore(frozenset(), events=events),
+        memory=FakeSemanticMemory(events=events),
+    )
+
+    harness.execute()
+
+    assert harness.memory is not None
+    assert harness.memory.forget_calls == []
+    assert "forget_offers_saved_before" not in events
+
+
+# --- Snapshots, pendientes y resumen de la pasada ----------------------------
+
+
+def test_guarda_un_snapshot_por_oferta_recolectada_sin_contacto(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cada oferta recolectada deja su snapshot, sin `hiring_contact`."""
+    _fixed_scores(monkeypatch, {"1": 90, "2": 10})
+    harness = Harness(offers=FakeOfferSource((_offer("1"), _offer("2")), events=[]))
+
+    harness.execute()
+
+    assert [offer.linkedin_id for offer in harness.snapshots.saved] == ["1", "2"]
+    assert all(offer.hiring_contact is None for offer in harness.snapshots.saved)
+    assert harness.snapshots.saved[0].description == "Descripción ficticia 1."
+
+
+def test_pendiente_con_snapshot_se_reabre_y_pasa_a_visto(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Una `pendiente` se puntúa desde su snapshot, compite y queda en `visto`."""
+    _fixed_scores(monkeypatch, {"1": 80, "7": 95})
+    harness = Harness(
+        offers=FakeOfferSource((_offer("1"),), events=[]),
+        states=FakeOfferStateStore(frozenset(), events=[], pending=frozenset({"7"})),
+        snapshots=FakeOfferSnapshotStore({"7": _offer("7", hiring_contact=None)}),
     )
 
     shortlist = harness.execute()
 
-    assert harness.archive.saved == [(_TODAY, shortlist)]
-    assert [offer.linkedin_id for offer in shortlist.offers] == ["1"]
-    assert events == ["collect", "mark:1", "mark:2", "save"]
+    assert [entry.linkedin_id for entry in shortlist.offers] == ["7", "1"]
+    assert harness.states is not None
+    assert harness.states.marks == [
+        ("1", OfferState.VISTO),
+        ("7", OfferState.VISTO),
+    ]
+    assert harness.memory is not None
+    assert [record.linkedin_id for record in harness.memory.offers] == ["1"]
 
 
-def test_empty_shortlist_is_not_saved(monkeypatch: pytest.MonkeyPatch) -> None:
-    _fixed_scores(monkeypatch, {"1": 10})
-    harness = Harness(offers=FakeOfferSource((_offer("1"),), events=[]))
+def test_pendiente_no_se_vuelve_a_abrir_en_la_busqueda() -> None:
+    """La búsqueda recibe la `pendiente` como conocida: no la abre otra vez."""
+    harness = Harness(
+        states=FakeOfferStateStore(
+            frozenset({"9"}), events=[], pending=frozenset({"7"})
+        ),
+    )
+
+    harness.execute()
+
+    assert harness.offers is not None
+    assert harness.offers.calls[0]["seen_ids"] == frozenset({"7", "9"})
+
+
+def test_pendiente_sin_snapshot_sigue_pendiente() -> None:
+    """Sin snapshot no hay qué puntuar: no entra ni se marca."""
+    harness = Harness(
+        states=FakeOfferStateStore(frozenset(), events=[], pending=frozenset({"7"})),
+    )
 
     shortlist = harness.execute()
 
     assert shortlist.offers == ()
-    assert harness.archive.saved == []
+    assert harness.states is not None
+    assert harness.states.marks == []
+    assert shortlist.summary is not None
+    assert shortlist.summary.reopened == 0
+
+
+def test_resumen_de_la_pasada(monkeypatch: pytest.MonkeyPatch) -> None:
+    """El resumen cuenta búsquedas, fichas, nuevas, reabiertas y el umbral."""
+    _fixed_scores(monkeypatch, {"1": 90, "2": 10, "7": 75})
+
+    class BudgetSource(FakeOfferSource):
+        def collect_offers(self, steps: Any, **kwargs: Any) -> Any:
+            offers, budget = super().collect_offers(steps, **kwargs)
+            return offers, budget.model_copy(update={"searches": 2, "offers_opened": 5})
+
+    harness = Harness(
+        offers=BudgetSource((_offer("1"), _offer("2")), events=[]),
+        states=FakeOfferStateStore(frozenset(), events=[], pending=frozenset({"7"})),
+        snapshots=FakeOfferSnapshotStore({"7": _offer("7")}),
+    )
+
+    shortlist = harness.execute()
+
+    assert shortlist.summary is not None
+    assert shortlist.summary.model_dump() == {
+        "searches": 2,
+        "offers_opened": 5,
+        "offers_scored": 2,
+        "reopened": 1,
+        "fit_threshold": 70,
+    }

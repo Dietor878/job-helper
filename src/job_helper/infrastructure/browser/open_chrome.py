@@ -144,6 +144,36 @@ def open_chrome(
     raise OpenChromeError(f"Chrome no respondió en el puerto {port} dentro del plazo.")
 
 
+def chrome_is_open(
+    port: int = DEFAULT_PORT,
+    *,
+    port_ready: Callable[[int], bool] = _devtools_ready,
+) -> bool:
+    """Dice si ya hay un Chrome respondiendo como DevTools en el puerto."""
+    return port_ready(port)
+
+
+def ensure_chrome(
+    *,
+    port: int = DEFAULT_PORT,
+    port_file: str | Path = DEFAULT_PORT_FILE,
+    port_ready: Callable[[int], bool] = _devtools_ready,
+    opener: Callable[..., int] = open_chrome,
+) -> int:
+    """Reutiliza el Chrome que ya responde en el puerto o abre uno nuevo.
+
+    Si el Chrome de una búsqueda anterior sigue abierto, lanzar otro con el mismo
+    perfil fallaría: entonces solo se escribe `port_file`. Si no responde nada,
+    abre Chrome con `open_chrome`. Devuelve el puerto.
+    """
+    if port_ready(port):
+        port_path = Path(port_file)
+        port_path.parent.mkdir(parents=True, exist_ok=True)
+        port_path.write_text(f"{port}\n", encoding="utf-8")
+        return port
+    return opener(port=port, port_file=port_file)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Abre Chrome, escribe el puerto y devuelve el código de salida."""
     parser = argparse.ArgumentParser(

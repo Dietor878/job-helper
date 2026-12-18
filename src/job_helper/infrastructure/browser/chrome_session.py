@@ -166,15 +166,11 @@ class ChromeSession:
 
         Requiere haber conectado con ``connect`` y no haber cerrado;
         sin sesión conectada lanza ``BrowserSessionError``. Devuelve
-        la ``Page`` de Playwright del contexto, ya al frente: Chrome no
-        dibuja una pestaña de fondo, y entonces los clics y las esperas
-        de visibilidad se quedan colgados. No escribe en la página ni
-        hace acciones en LinkedIn.
+        la ``Page`` de Playwright del contexto; no escribe en la
+        página ni hace acciones en LinkedIn.
         """
         if self._context is None:
             raise BrowserSessionError(
                 message="No hay sesión de navegador conectada.",
             )
-        page = self._context.new_page()
-        page.bring_to_front()
-        return page
+        return self._context.new_page()
